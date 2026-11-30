@@ -62,17 +62,22 @@
 
 ---
 
-## 🔍 五大待机省电优化原理
+## 🔍 七大待机省电优化原理（v1.2 升级：保微信秒推 + 大局域网组播风暴治理）
 
 1. **斩断运营商 2G/3G 退网搜网死循环与 5G SA 空载高功耗**  
    锁定最优 4G LTE 频段，消除基带 `rejectCause=18` 死循环与 5G SA 弱信号发热。
 2. **极速深度休眠（持久化 `DeviceConfig` Doze）**  
    通过 `device_config put device_idle` 持久化写入系统数据库（重启不失效），息屏 **60 秒**进浅睡、**5 分钟**直奔 Deep Doze。
-3. **关闭后台隐形高频定位扫描**  
-   关闭系统默认开启的 `wifi_scan_always_enabled`、`ble_scan_always_enabled` 与 `adaptive_connectivity_enabled`。
-4. **AppOps 级后台流氓常驻锁死（智能豁免 VPN）**  
-   针对小红书、微博、推特、淘宝、京东、高德、墨迹天气等后台偷跑大户施加 `RUN_ANY_IN_BACKGROUND ignore`，同时**自动豁免 `FlClash` 等 VPN 核心工具**。
-5. **内核唤醒锁归零（Zero Suspend Blockers）**  
+3. **根治大局域网（如 `/20` 办公/医院网络）`wlan0` mDNS 组播唤醒风暴（保微信 TCP 单播秒推）**  
+   - 在不支持 APF 硬件字节码过滤的机型上，系统内置打印发现服务（`com.android.bips` / `com.google.android.printservice.recommendation`）常驻拉起 `mdnsd`，使 `wlan0` 持续订阅 `224.0.0.251` / `ff02::fb` 组播组，导致大子网内全网 mDNS 广播穿透休眠过滤器、每数秒踢醒一次 CPU（43 小时可达 `20,000+` 次 `276 wlan0` 唤醒）。
+   - v1.2 自动开启 `wifi_scan_throttled=1` 节流并停用无用打印组播监听，使 `wlan0` 退订 `224.0.0.251` / `ff02::fb`，网卡固件直接静默丢弃局域网无关广播，而**指向本机的微信 TCP 单播长连接与语音来电 100% 毫秒级唤醒不受影响**。
+4. **消除 Google 多账号直连同步超时锁与息屏静默 GPS 锁**  
+   自动遍历本机 `com.google` 账号，关闭已废弃的 `com.google.android.gms.reminders`（防止未开代理直连时陷入每次 60s 的同步超时锁）与 `com.google.android.location.reporting` 后台静默位置上报（消除 `CollectionLib-SigCollector` / `GCoreFlp` 与 `gpsdl_wakelock` 息屏偷开 GPS），并支持通过 `PRIMARY_GOOGLE_ACCOUNT="xxx@gmail.com"` 指定仅保留主账号通讯录自动同步。
+5. **AppOps 级后台流氓常驻锁死（智能豁免 VPN 与微信推送）**  
+   针对小红书、微博、推特、淘宝、京东、高德、墨迹天气、搜狗输入法、TVB iNews 等后台偷跑/推送超时大户施加 `RUN_ANY_IN_BACKGROUND ignore` 及受限待机桶，同时**完整保留 `FlClash` 等 VPN 与微信前台推送服务**。
+6. **常驻加速度计泄漏隔离 + `overlayfs` 开机自启持久化**  
+   针对 `KeyMapper`（方向监听上游 Bug）及微信后台 `OrientationEventListener` 泄漏执行 `sensorservice set-uid-state ... idle` 硬件层隔离，使息屏下激活硬件传感器归零（`0 active sensors`），并在支持 `overlayfs` 的 Root 设备上自动写入 `/system/etc/init/bb_power_opt.rc` 确保重启不失效。
+7. **内核唤醒锁归零（Zero Suspend Blockers）**  
    清理阻碍 CPU 深度休眠的无效唤醒锁，让 PMIC 顺畅拉低供电电压。
 
 ---

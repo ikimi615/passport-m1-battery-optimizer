@@ -1,7 +1,7 @@
 #!/bin/sh
 # ==============================================================================
-# Android Battery & Standby Diagnostic Tool
-# Calculates real-time deep sleep ratio, discharge speed, and wakelock culprits
+# Android Battery & Standby Diagnostic Tool v1.2
+# Calculates real-time deep sleep ratio, discharge speed, Wi-Fi multicast & sensor leaks
 # ==============================================================================
 
 set -e
@@ -15,7 +15,7 @@ BOLD='\033[1m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}        Android 耗电分析与深度睡眠诊断工具           ${NC}"
+echo "${CYAN}      Android 耗电分析与深度睡眠诊断工具 v1.2         ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
@@ -36,7 +36,6 @@ BATT_TEMP=$(dumpsys battery | grep "^  temperature:" | awk '{print $2}')
 BATT_STATUS=$(dumpsys battery | grep "^  status:" | awk '{print $2}')
 BATT_VOLT=$(dumpsys battery | grep "^  voltage:" | awk '{print $2}')
 
-# Temperature format (273 -> 27.3 C)
 if [ -n "$BATT_TEMP" ]; then
     TEMP_C=$(awk "BEGIN {print $BATT_TEMP / 10}")
 else
@@ -57,26 +56,43 @@ echo "  供电状态: $STATUS_DESC (电压: ${BATT_VOLT} mV)"
 
 echo ""
 echo "${BOLD}2. 深度睡眠与运行时间分析 (BatteryStats)：${NC}"
-STATS_SUMMARY=$(dumpsys batterystats --charged | grep -E "Total run time:|Discharge:|Screen on:" || true)
+STATS_SUMMARY=$(dumpsys batterystats --charged | grep -E "Time on battery:|Time on battery screen off:|Total run time:|Discharge:|Screen on:" || true)
 echo "$STATS_SUMMARY" | sed 's/^/  /'
 
 echo ""
 echo "${BOLD}3. 极速休眠状态 (DeviceIdle / Doze)：${NC}"
 DOZE_STATE=$(dumpsys deviceidle | grep -E "mState=|mLightState=" | tr '\n' ' ' || true)
 echo "  休眠状态机: ${GREEN}${DOZE_STATE}${NC}"
-echo "  近期休眠历史 (前 5 条):"
-dumpsys deviceidle | grep -A 6 "Idling history:" | head -n 6 | sed 's/^/  /'
+echo "  近期休眠历史 (最新 6 条):"
+dumpsys deviceidle | grep -A 35 "Idling history:" | tail -n 6 | sed 's/^/  /'
 
 echo ""
-echo "${BOLD}4. 后台唤醒锁阻碍检测 (WakeLock Blockers)：${NC}"
+echo "${BOLD}4. Wi-Fi 组播订阅与常驻硬件传感器检测：${NC}"
+MDNS_SUB=$(ip maddr show dev wlan0 2>/dev/null | grep -E "224\.0\.0\.251|ff02::fb" || true)
+if [ -z "$MDNS_SUB" ]; then
+    echo "  wlan0 mDNS 组播过滤: ${GREEN}正常 (未订阅 224.0.0.251 / ff02::fb)${NC}"
+else
+    echo "  wlan0 mDNS 组播泄漏: ${YELLOW}检测到订阅 (易在大局域网引发频繁唤醒)${NC}"
+    echo "$MDNS_SUB" | sed 's/^/    /'
+fi
+ACTIVE_SENSORS=$(dumpsys sensorservice 2>/dev/null | awk '/^Active sensors:/{flag=1;next}/^Socket Buffer size/{flag=0}flag' || true)
+if [ -z "$ACTIVE_SENSORS" ]; then
+    echo "  硬件传感器激活列表: ${GREEN}0 个 (全部传感器已断电休眠)${NC}"
+else
+    echo "  当前激活的硬件传感器:"
+    echo "$ACTIVE_SENSORS" | sed 's/^/    /'
+fi
+
+echo ""
+echo "${BOLD}5. 后台唤醒锁阻碍检测 (WakeLock Blockers)：${NC}"
 BLOCKERS=$(dumpsys power | grep -A 5 "Suspend Blockers:" | grep "ref count" || true)
 echo "  系统内核挂起阻碍计数:"
 echo "$BLOCKERS" | sed 's/^/    /'
 
 echo ""
-echo "${BOLD}5. 近期电量消耗最大的应用 Top 5：${NC}"
+echo "${BOLD}6. 近期电量消耗最大的应用 Top 5：${NC}"
 dumpsys batterystats --charged | grep -A 8 "Estimated power use (mAh):" | head -n 8 | sed 's/^/  /'
 
 echo ""
 echo "${CYAN}======================================================${NC}"
-echo "${GREEN}诊断完成。若 'ref count=0' 且深度睡眠时间占比 > 90%，说明休眠状态极佳！${NC}"
+echo "${GREEN}诊断完成。若传感器激活为 0、未订阅 mDNS 组播且深睡占比 > 90%，待机状态最佳！${NC}"
