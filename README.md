@@ -62,23 +62,28 @@
 
 ---
 
-## 🔍 七大待机省电优化原理（v1.2 升级：保微信秒推 + 大局域网组播风暴治理）
+## 🔍 七大待机省电优化原理（v1.3 升级：防 Doze 重置 + 无代理 Google 死循环根治 + SELinux 兼容开机脚本）
 
 1. **斩断运营商 2G/3G 退网搜网死循环与 5G SA 空载高功耗**  
    锁定最优 4G LTE 频段，消除基带 `rejectCause=18` 死循环与 5G SA 弱信号发热。
-2. **极速深度休眠（持久化 `DeviceConfig` Doze）**  
-   通过 `device_config put device_idle` 持久化写入系统数据库（重启不失效），息屏 **60 秒**进浅睡、**5 分钟**直奔 Deep Doze。
+2. **极速深度休眠 + 防 GMS 重置锁（v1.3 升级）**  
+   通过 `device_config put device_idle` 持久化写入极速 Doze 参数（息屏 **60 秒**直入 Deep Doze），并新增 **`device_config set_sync_disabled_for_tests persistent`** 锁定云端同步，防止 GMS Phenotype 静默将 `device_idle` 清空回 AOSP 30/60 分钟默认值（实测多日重启后 Deep Doze 覆盖率达 **99.4%**）。
 3. **根治大局域网（如 `/20` 办公/医院网络）`wlan0` mDNS 组播唤醒风暴（保微信 TCP 单播秒推）**  
    - 在不支持 APF 硬件字节码过滤的机型上，系统内置打印发现服务（`com.android.bips` / `com.google.android.printservice.recommendation`）常驻拉起 `mdnsd`，使 `wlan0` 持续订阅 `224.0.0.251` / `ff02::fb` 组播组，导致大子网内全网 mDNS 广播穿透休眠过滤器、每数秒踢醒一次 CPU（43 小时可达 `20,000+` 次 `276 wlan0` 唤醒）。
-   - v1.2 自动开启 `wifi_scan_throttled=1` 节流并停用无用打印组播监听，使 `wlan0` 退订 `224.0.0.251` / `ff02::fb`，网卡固件直接静默丢弃局域网无关广播，而**指向本机的微信 TCP 单播长连接与语音来电 100% 毫秒级唤醒不受影响**。
-4. **消除 Google 多账号直连同步超时锁与息屏静默 GPS 锁**  
-   自动遍历本机 `com.google` 账号，关闭已废弃的 `com.google.android.gms.reminders`（防止未开代理直连时陷入每次 60s 的同步超时锁）与 `com.google.android.location.reporting` 后台静默位置上报（消除 `CollectionLib-SigCollector` / `GCoreFlp` 与 `gpsdl_wakelock` 息屏偷开 GPS），并支持通过 `PRIMARY_GOOGLE_ACCOUNT="xxx@gmail.com"` 指定仅保留主账号通讯录自动同步。
-5. **AppOps 级后台流氓常驻锁死（智能豁免 VPN 与微信推送）**  
-   针对小红书、微博、推特、淘宝、京东、高德、墨迹天气、搜狗输入法、TVB iNews 等后台偷跑/推送超时大户施加 `RUN_ANY_IN_BACKGROUND ignore` 及受限待机桶，同时**完整保留 `FlClash` 等 VPN 与微信前台推送服务**。
-6. **常驻加速度计泄漏隔离 + `overlayfs` 开机自启持久化**  
-   针对 `KeyMapper`（方向监听上游 Bug）及微信后台 `OrientationEventListener` 泄漏执行 `sensorservice set-uid-state ... idle` 硬件层隔离，使息屏下激活硬件传感器归零（`0 active sensors`），并在支持 `overlayfs` 的 Root 设备上自动写入 `/system/etc/init/bb_power_opt.rc` 确保重启不失效。
+   - 自动开启 `wifi_scan_throttled=1` 节流并停用无用打印组播监听，使 `wlan0` 退订 `224.0.0.251` / `ff02::fb`，网卡固件直接静默丢弃局域网无关广播，而**指向本机的微信 TCP 单播长连接与语音来电 100% 毫秒级唤醒不受影响**。
+4. **消除 Google 多账号无代理超时死锁与 `location.reporting` 重启复活（v1.3 升级）**  
+   - 遍历本机 `com.google` 账号，补齐 `isSyncable=0` (`code 19`) 彻底关闭 `gms.reminders` 与 `location.reporting`，并自动清理卡在未初始化状态 (`isSyncable=-1`) 反复重试的 `Google Keep` 同步；Root 下直接 `pm disable` GMS 的 4 个 `location.reporting` 后台上报组件（`ReportingSyncService` / `ReportingAndroidService` / `UploadGcmTaskService` / `GcmRegistrationReceiver`），彻底杜绝重启后复活。
+   - 支持通过 `PRIMARY_GOOGLE_ACCOUNT="xxx@gmail.com"` 仅保留主账号通讯录/日历/Tasks/Gmail 自动同步，自动关闭其余副账号后台自动同步。
+   - 默认压制无 VPN 直连国内网络时 **Google Play 商店 (`com.android.vending`)** 与 **Google App (`com.google.android.googlequicksearchbox`)** 的 180 秒后台超时死循环（移除 Doze/流量白名单 + `netpolicy` 后台移动流量黑名单 + AppOps 限制，前台打开下载/搜索不受影响；传入 `RESTRICT_GOOGLE_BG=0` 可跳过）。实测 Play 商店耗电 **-92.5%**、`PhoneskyJobServiceMain` 锁归零、彻底消除 `35.8°C` 烤机暴走。
+5. **AppOps + NetPolicy + 组件级后台推送治理（智能豁免 VPN 与微信推送，v1.3 升级）**  
+   针对小红书、微博、推特、淘宝、京东、高德、墨迹天气、搜狗输入法、TVB iNews 等后台偷跑/推送超时大户施加 `RUN_ANY_IN_BACKGROUND ignore` 及受限待机桶；v1.3 为搜狗输入法与 TVB iNews 增加 `netpolicy` 后台流量黑名单，并在 Root 下禁用搜狗内置 13 个第三方推送组件（`wakeupap` 从 194 次降至 `<4` 次，不影响本地打字）与 TVB iNews 的 6 个 FCM/HMS 推送组件（耗电 **-99.96%**），同时**完整保留 `FlClash` 等 VPN 与微信前台推送服务**。
+6. **常驻加速度计 `active → idle` 强制隔离 + SELinux `Enforcing` 兼容开机脚本（v1.3 升级）**  
+   - 针对 `KeyMapper`（方向监听上游 Bug）及微信后台 `OrientationEventListener` 泄漏，改为**先切 `active` 再切 `idle`** 强制触发状态转换，绕过 AOSP `SensorService` 在覆写状态已为 `idle` 时跳过禁用现有连接的 Bug，使息屏硬件传感器真正归零（`0 active sensors`）。
+   - 修复旧版 `/system/etc/init/bb_power_opt.rc` 调用 `/system/xbin/su` 在 SELinux `Enforcing` 下触发 `avc: denied { getattr }` 导致开机静默失败的问题：改用 `/system/bin/sh` + `user shell` + `group shell` + `seclabel u:r:shell:s0`，将 `stop mdnsd` 改为 `init` 原生动作，并在 `sys.boot_completed=1` 后分 **+15s / +60s / +120s** 三轮执行 `active → idle` 强制隔离。
 7. **内核唤醒锁归零（Zero Suspend Blockers）**  
    清理阻碍 CPU 深度休眠的无效唤醒锁，让 PMIC 顺畅拉低供电电压。
+
+> 📊 **v1.3 无 VPN 直连 53.7 小时复测验证**（Passport M1，含 17.1h 纯 4G / 99MB 流量）：单位时间 Partial WakeLock **下降 45.2%**，息屏深睡率提升至 **87.8%**，系统 `Pending Syncs` 从 35 降至 **9（-74%）**，白天 Wi-Fi 待机稳居 **1.1 ~ 1.2%/h（50 ~ 59 分钟/1%）**，冷重启验证 `bb_power_opt` 在 `Enforcing` 模式下 0 报错拉起。
 
 ---
 
