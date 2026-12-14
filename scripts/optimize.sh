@@ -1,6 +1,6 @@
 #!/bin/sh
 # ==============================================================================
-# Android Deep Sleep & Battery Optimizer v1.3 (Dual Mode: Root & No-Root ADB/Shizuku)
+# Android Deep Sleep & Battery Optimizer v1.4 (Dual Mode: Root & No-Root ADB/Shizuku)
 # Target: Android 10 - 15 (Tested on Passport M1 MT6877, Snapdragon, Custom ROMs)
 # Preserves real-time IM push (WeChat TCP unicast & Clash VPN)
 # ==============================================================================
@@ -15,7 +15,7 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}     Android Deep Sleep & Battery Optimizer v1.3      ${NC}"
+echo "${CYAN}     Android Deep Sleep & Battery Optimizer v1.4      ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
@@ -246,7 +246,7 @@ done
 if [ "$CURRENT_UID" = "0" ]; then
     if mount -o rw,remount /system 2>/dev/null; then
         # 使用 /system/bin/sh + seclabel u:r:shell:s0 (避免 init 在 Enforcing 下访问 /system/xbin/su 触发 avc: denied)
-        # stop mdnsd 作为 init 原生动作执行；分 15s / 60s / 120s 三轮执行 active -> idle 覆盖慢启动服务
+        # stop mdnsd 在 sys.boot_completed=1 原生执行；传感器隔离等待首次解锁 (sys.user.0.ce_available=true) 后分 +15s / +60s / +120s 三轮执行 active -> idle，避免锁屏前空跑漏掉解锁后才启动的 KeyMapper/微信
         cat << 'EOF' > /system/etc/init/bb_power_opt.rc
 service bb_power_opt /system/bin/sh -c "sleep 15; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; sleep 45; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; sleep 60; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle"
     class late_start
@@ -258,6 +258,8 @@ service bb_power_opt /system/bin/sh -c "sleep 15; /system/bin/cmd sensorservice 
 
 on property:sys.boot_completed=1
     stop mdnsd
+
+on property:sys.boot_completed=1 && property:sys.user.0.ce_available=true
     start bb_power_opt
 EOF
         chown root:root /system/etc/init/bb_power_opt.rc 2>/dev/null || true
@@ -279,5 +281,5 @@ fi
 
 echo ""
 echo "${GREEN}======================================================${NC}"
-echo "${GREEN}   🎉 v1.3 优化全部完成！手机息屏后将获得极限省电待机。 ${NC}"
+echo "${GREEN}   🎉 v1.4 优化全部完成！手机息屏后将获得极限省电待机。 ${NC}"
 echo "${GREEN}======================================================${NC}"

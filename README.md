@@ -62,7 +62,7 @@
 
 ---
 
-## 🔍 七大待机省电优化原理（v1.3 升级：防 Doze 重置 + 无代理 Google 死循环根治 + SELinux 兼容开机脚本）
+## 🔍 七大待机省电优化原理（v1.4 升级：解锁后触发传感器隔离 + FlClash 4G 唤醒治理 + 防 Doze 重置）
 
 1. **斩断运营商 2G/3G 退网搜网死循环与 5G SA 空载高功耗**  
    锁定最优 4G LTE 频段，消除基带 `rejectCause=18` 死循环与 5G SA 弱信号发热。
@@ -77,11 +77,14 @@
    - 默认压制无 VPN 直连国内网络时 **Google Play 商店 (`com.android.vending`)** 与 **Google App (`com.google.android.googlequicksearchbox`)** 的 180 秒后台超时死循环（移除 Doze/流量白名单 + `netpolicy` 后台移动流量黑名单 + AppOps 限制，前台打开下载/搜索不受影响；传入 `RESTRICT_GOOGLE_BG=0` 可跳过）。实测 Play 商店耗电 **-92.5%**、`PhoneskyJobServiceMain` 锁归零、彻底消除 `35.8°C` 烤机暴走。
 5. **AppOps + NetPolicy + 组件级后台推送治理（智能豁免 VPN 与微信推送，v1.3 升级）**  
    针对小红书、微博、推特、淘宝、京东、高德、墨迹天气、搜狗输入法、TVB iNews 等后台偷跑/推送超时大户施加 `RUN_ANY_IN_BACKGROUND ignore` 及受限待机桶；v1.3 为搜狗输入法与 TVB iNews 增加 `netpolicy` 后台流量黑名单，并在 Root 下禁用搜狗内置 13 个第三方推送组件（`wakeupap` 从 194 次降至 `<4` 次，不影响本地打字）与 TVB iNews 的 6 个 FCM/HMS 推送组件（耗电 **-99.96%**），同时**完整保留 `FlClash` 等 VPN 与微信前台推送服务**。
-6. **常驻加速度计 `active → idle` 强制隔离 + SELinux `Enforcing` 兼容开机脚本（v1.3 升级）**  
+6. **常驻加速度计 `active → idle` 强制隔离 + 解锁后触发的 SELinux `Enforcing` 兼容开机脚本（v1.4 升级）**  
    - 针对 `KeyMapper`（方向监听上游 Bug）及微信后台 `OrientationEventListener` 泄漏，改为**先切 `active` 再切 `idle`** 强制触发状态转换，绕过 AOSP `SensorService` 在覆写状态已为 `idle` 时跳过禁用现有连接的 Bug，使息屏硬件传感器真正归零（`0 active sensors`）。
-   - 修复旧版 `/system/etc/init/bb_power_opt.rc` 调用 `/system/xbin/su` 在 SELinux `Enforcing` 下触发 `avc: denied { getattr }` 导致开机静默失败的问题：改用 `/system/bin/sh` + `user shell` + `group shell` + `seclabel u:r:shell:s0`，将 `stop mdnsd` 改为 `init` 原生动作，并在 `sys.boot_completed=1` 后分 **+15s / +60s / +120s** 三轮执行 `active → idle` 强制隔离。
-7. **内核唤醒锁归零（Zero Suspend Blockers）**  
-   清理阻碍 CPU 深度休眠的无效唤醒锁，让 PMIC 顺畅拉低供电电压。
+   - 修复旧版 `/system/etc/init/bb_power_opt.rc` 调用 `/system/xbin/su` 在 SELinux `Enforcing` 下触发 `avc: denied { getattr }` 的问题，并升级触发条件为 **`on property:sys.boot_completed=1 && property:sys.user.0.ce_available=true`**：`stop mdnsd` 在开机完成立即执行，而 `bb_power_opt` 等待用户首次解锁（FBE 解密、KeyMapper 与微信服务真正启动后）再分 **+15s / +60s / +120s** 三轮执行 `active → idle`，彻底消除「锁屏前跑完、解锁后重新泄漏」的时机盲区。
+7. **FlClash 纯 4G 待机唤醒风暴治理 + 内核唤醒锁归零（v1.4 新增）**  
+   - 针对纯 4G 开启 FlClash 时 `DPMAIF_AP` 蜂窝基带高频唤醒（每分钟 ~8 次、射频活跃率 >85%）的问题，建议同时启用两项关键调优：
+     1. 在 FlClash 分应用绕过列表（`accessControlProps.rejectList`）中保留 `UID 1001`（IMS/电话）的同时，追加微信（`com.tencent.mm`）、搜狗输入法（`com.sohu.inputmethod.sogou`）、墨迹天气（`com.weather.mjweather`）等纯国内应用，让微信推送长连接（`tencent.mm:push`）直连运营商 4G/Wi-Fi，消除 `tun0` / `127.0.0.1:7890` 中转导致的大量 `CLOSE-WAIT` 堆积；
+     2. 在 Mihomo / FlClash 内核覆写配置（`patchClashConfig` + `general-override-keys`）中开启 `disable-keep-alive: true`（并将 `keep-alive-idle` / `keep-alive-interval` 调大至 `600`），关闭默认 `15s/30s` 的 OS 级 TCP Keep-Alive 探活，避免在 4G RRC Tail 周期内反复拉起蜂窝射频（应用层心跳如 Google FCM `5228` 与微信推送不受影响）。
+   - 清理阻碍 CPU 深度休眠的无效唤醒锁，让 PMIC 顺畅拉低供电电压。
 
 > 📊 **v1.3 无 VPN 直连 53.7 小时复测验证**（Passport M1，含 17.1h 纯 4G / 99MB 流量）：单位时间 Partial WakeLock **下降 45.2%**，息屏深睡率提升至 **87.8%**，系统 `Pending Syncs` 从 35 降至 **9（-74%）**，白天 Wi-Fi 待机稳居 **1.1 ~ 1.2%/h（50 ~ 59 分钟/1%）**，冷重启验证 `bb_power_opt` 在 `Enforcing` 模式下 0 报错拉起。
 
