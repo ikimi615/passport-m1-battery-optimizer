@@ -1,135 +1,145 @@
-# 🔋 Passport M1 & Android 极限待机耗电优化器 + VPN/Wi-Fi 切换 IMS/VoLTE 修复工具
+# 🔋 Passport M1 极限待机省电优化器 + IMS/VoLTE 修复 + 黑莓四点图标 Magisk 套件 (v1.5)
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%2010--15-brightgreen.svg" alt="Android Support" />
   <img src="https://img.shields.io/badge/Tested%20On-Passport%20M1%20(MT6877)-blue.svg" alt="Tested on Passport M1" />
   <img src="https://img.shields.io/badge/VoLTE%20%26%20IMS-VPN%20Handover%20Fixed-blueviolet.svg" alt="VPN Wi-Fi IMS Fix" />
+  <img src="https://img.shields.io/badge/Magisk%20Module-BlackBerry%204--Dot%20%2B%20Doze-black.svg" alt="Magisk Module" />
   <img src="https://img.shields.io/badge/License-MIT-orange.svg" alt="License" />
-  <img src="https://img.shields.io/badge/Mode-Root%20%7C%20No--Root%20(ADB%2FShizuku)-success.svg" alt="Execution Mode" />
 </p>
 
-一套经过实机长周期严苛验证的 **雷火 Passport M1（黑莓全键盘复刻机，MTK 天玑 900 / LineageOS 19.1）与通用 Android 10 ~ 15 极限待机省电、温控发热根治方案，以及「先连 VPN 再开 Wi-Fi 导致 IMS 错误 / VoLTE 断联」的源码级修复工具**。
+一套经过实机长周期严苛验证的 **雷火 Passport M1（天玑 900，全面适配官方 Google 融合正式版 `Hub-M1-Google` 与 LineageOS）一体化修复与优化套件**，涵盖三大核心能力：
+
+1. **🛡️ VPN/Wi-Fi 切换 IMS & VoLTE 崩溃根治**（`scripts/fix_vpn_wifi_ims.sh` v1.5）：彻底修复先开 VPN 再连 Wi-Fi 触发 `com.mediatek.ims` 崩溃（`VpnTransportInfo cannot be cast to WifiInfo`）与 VoLTE 失效，兼容 Magisk v31.1 `/debug_ramdisk/su`，改用安全 `awk` 字面量替换规避 XML 损坏风险，并同步写入 FlClash 4G `disable-keep-alive: true` 与国产 IM/输入法直连绕过。
+2. **🫐 黑莓经典四点状态栏图标 + 永久 Doze 深度休眠 Magisk 一体化模块**（[`magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip`](./magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip)）：无系统还原经典黑莓四点状态栏图标，同时内置静态 RRO 叠加层（`AutoPowerModesOverlay.apk`，开启 `config_enableAutoPowerModes=true`）根治新版 Google ROM 默认彻底关闭系统 Doze/App Standby 的隐性耗电大坑，并附带零唤醒锁开机守卫脚本（双次锁 4G + 传感器防复活守卫）。
+3. **🔋 Android 极限待机省电与发热根治脚本**（`scripts/optimize.sh` v1.5）：4G 节能锁定、极速 Doze + 防 GMS 重置锁、双命名空间（`global` + `secure`）Wi-Fi 自适应连接与 mDNS 组播治理、Google 多账号同步与残留 `JobScheduler` 周期任务清理、AI/社交后台压制，以及 `KeyMapper` / 微信 / `Spotify` 加速度计 `active → idle` 硬件隔离（完整保留微信秒推与黑莓 Hub）。
 
 ---
 
-## 📊 优化前后实测数据对比（实机 42 小时连续跟踪）
+## 📊 实机验证数据对比
 
-> 测试设备：雷火 Passport M1 (天玑 900, Android 12, 5090mAh 电池, 联通 4G 移动网络 + Wi-Fi 混合日常使用)
+> 测试设备：雷火 Passport M1（天玑 900，Android 12，5090mAh，中国联通 / 中国电信 4G + Wi-Fi 混合日常使用）
 
-| 监控指标 | 优化前 (原厂状态) | 优化后 (42h 连续在网实测) | 改善幅度 |
+| 监控指标 | 优化前（原厂 / 新 ROM 未开 Doze） | 优化后实测 | 改善幅度 |
 | :--- | :--- | :--- | :--- |
-| **综合平均掉电速率** | **2.5% ~ 3.5% / 小时** | **0.928% / 小时（42.0h 仅耗电 39%）** | ⏳ **续航提升近 3 倍** |
-| **息屏掉电间隔** | **22 ~ 28 分钟掉 1%** | **连续 20 个 1% 阶梯均达 60 ~ 66 分钟** | 📈 **极端稳定 1 小时 1%** |
-| **夜间 8h 待机耗电** | 约 **20% ~ 25%** | **仅耗电约 7.4%（纯静置低至 3%）** | 📉 **待机电量暴降** |
-| **连续在网续航推算** | 约 18 ~ 22 小时 | **满电综合续航可达 105+ 小时（超 4 天）** | 🚀 **告别续航焦虑** |
-| **CPU 深度睡眠比率** | 频繁被传感器和扫频唤醒 (<50%) | **Deep Doze 连续深睡达 95%+** | 💤 **真正进入 Deep Sleep** |
-| **机身温度** | 口袋常年温热（35°C ~ 40°C） | **26°C ~ 28°C（室温微凉状态）** | ❄️ **发热彻底解决** |
+| **综合平均掉电速率** | **2.5% ~ 3.5% / 小时** | **0.928% ~ 1.2% / 小时**（42h 实测仅耗 39%） | ⏳ **续航提升近 3 倍** |
+| **息屏掉电间隔** | **20 ~ 28 分钟掉 1%** | **连续 20 个 1% 阶梯稳定 55 ~ 66 分钟** | 📈 **极端稳定 1 小时 1%** |
+| **新版 Google ROM 系统 Doze 状态** | **`mLightEnabled=false / mDeepEnabled=false`**（全天 0 次进深睡） | **`enabled all/deep/light=1`**（息屏 60s 自动进 Doze） | 💤 **根治新 ROM 隐性耗电** |
+| **夜间 8h 待机耗电** | 约 **20% ~ 25%** | **约 7.4%（纯静置低至 3%）** | 📉 **待机电量暴降** |
+| **机身温度** | 口袋常年温热（`35°C ~ 40°C`） | **`24.3°C ~ 28°C`（室温微凉）** | ❄️ **发热彻底解决** |
+| **先开 VPN 再连 Wi-Fi 压测** | 立刻触发 `com.mediatek.ims` 崩溃并冻结 30 分钟 | **任意顺序切换 0 崩溃，VoLTE 全程在线** | 🛡️ **通话/VoLTE 100% 稳定** |
 
 ---
 
-## 🛡️ 专项修复：先连 VPN 再开 Wi-Fi 导致 IMS 错误 / VoLTE 失效
+## 🫐 一、Magisk 一体化模块：黑莓四点图标 + 永久 Doze + 开机省电守卫
 
-### 1. 故障现象
-在 Passport M1（及部分联发科 Android 12+ 机型）上使用 `FlClash` (`com.oixcloud.clash` / `com.follow.clash`) 等 VPN 时：
-- **先连 Wi-Fi ➔ 再打开 VPN**：IMS 与 VoLTE 正常；
-- **先在移动数据下打开 VPN ➔ 再打开并连接 Wi-Fi**：立刻出现 **IMS 错误，VoLTE 彻底失效无法拨打电话**。
+文件位置：[`magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip`](./magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip)（详见 [`magisk/README.md`](./magisk/README.md)）
 
-### 2. 三大底层根因剖析（基于 `logcat -b crash/radio/system` 与路由表实测）
+### 模块内置组件清单
+| 模块内路径 | 作用说明 |
+| :--- | :--- |
+| `system/priv-app/BlackBerryStatusIcon/BlackBerryStatusIcon.apk` | 经典黑莓四点状态栏图标系统应用（`com.bb.statusberry`） |
+| `system/etc/permissions/privapp-permissions-blackberry.xml` | 黑莓四点系统特权权限声明 |
+| `system/etc/sysconfig/hiddenapi-package-blackberry.xml` | 隐藏 API 白名单配置 |
+| `system/product/overlay/BlackBerrySlotOverlay.apk` | 在系统状态栏注册 `blackberry` 图标槽位 |
+| `system/product/overlay/AutoPowerModesOverlay.apk` | **v1.5 新增**：静态 RRO 开启 `config_enableAutoPowerModes=true`，彻底解决新版 Google 融合 ROM 重启后 `mLightEnabled=false / mDeepEnabled=false / mAppIdleEnabled=false` 导致无法进 Doze 深睡的问题 |
+| `service.sh` | **v1.5 升级**：开机自动停止 `mdnsd`、启用黑莓四点叠加层、强制 `dumpsys deviceidle enable all`、恢复 `com.oixcloud.clash` Doze 白名单、`+15s/+45s` 与首次解锁后防回退锁定 4G（去 5G NR）、首次解锁后 `+15s/+60s/+180s` 三轮传感器隔离，并通过 `setsid` 启动**零唤醒锁 `CLOCK_MONOTONIC` 传感器守卫**（深睡不唤醒 CPU，仅在硬件 `Active sensors:` 真正激活加速度计时隔离非前台的 `KeyMapper` / 微信 / `Spotify`） |
 
-1. **联发科 `com.mediatek.ims` 进程类型转换崩溃 (`ClassCastException`)**  
+### 安装方式
+1. 在手机上打开 **Magisk 管理器（已实测兼容 Magisk v31.1）** → **模块** → **从本地安装**；
+2. 选择 `magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip` 刷入并重启手机即可；
+3. 如需卸载，直接在 Magisk 模块页关闭或删除并重启，不改动 `/system` 分区。
+
+---
+
+## 🛡️ 二、专项修复：先连 VPN 再开 Wi-Fi 导致 IMS 错误 / VoLTE 失效
+
+### 1. 三大底层根因剖析
+1. **联发科 `com.mediatek.ims` 类型转换崩溃 (`ClassCastException`)**  
    ```text
    FATAL EXCEPTION: ConnectivityThread
    Process: com.mediatek.ims (UID: 1001)
    java.lang.ClassCastException: android.net.VpnTransportInfo cannot be cast to android.net.wifi.WifiInfo
        at com.mediatek.wfo.impl.WifiPdnHandler.isPrimaryWifi(WifiPdnHandler.java:2093)
-       at com.mediatek.wfo.impl.WifiPdnHandler$3.onCapabilitiesChanged(WifiPdnHandler.java:1774)
    ```
-   - `com.mediatek.ims`（`UID 1001`）中的 `WifiPdnHandler` 注册了监听 `TRANSPORT_WIFI` 的网络回调，但**未声明 `NET_CAPABILITY_NOT_VPN`**。
-   - 当 VPN 未排除系统通信组件时，`tun0` 接管了 `Uids: <{0-99999}>`（包含 `UID 1001`）。此时再开启并连上 Wi-Fi，系统将 VPN 网络的底层传输更新为 `Transports: WIFI|VPN`，并将 `VpnTransportInfo` 推送给 `com.mediatek.ims`。
-   - `WifiPdnHandler.isPrimaryWifi()` 将 `VpnTransportInfo` 强转为 `WifiInfo` 当场崩溃！连续崩溃 2 次后被系统 `ActivityManager` 惩罚性挂起 **30 分钟 (`1800000ms`)**，导致 IMS 服务彻底断联。
+   当 `FlClash` 未排除 `UID 1001` 时，`tun0` 接管全量 UID；先开 VPN 再连 Wi-Fi 会把 `VpnTransportInfo` 推送给 `WifiPdnHandler`，强转 `WifiInfo` 引发崩溃，连续 2 次崩溃后被系统惩罚性冻结 30 分钟，导致 VoLTE 彻底失效。
+2. **`tun0` IPv6 黑洞路由劫持 `UID 1001`**：运营商 IMS 专网 (`ccmni0`) 为纯 IPv6，被 VPN 默认 IPv6 黑洞规则拦截。
+3. **后台限制拦截 `VpnService` 重建**：VPN 被限制后台时，切网重连会触发 `startForeground() not allowed`。
 
-2. **`tun0` IPv6 黑洞路由劫持 `UID 1001`**  
-   - 运营商（如中国联通）IMS 专网 (`ccmni0`) 采用纯 IPv6 承载 (`2408:8556:...`)；而 VPN (`tun0`) 默认下发 `::/0 unreachable` IPv6 黑洞路由并拦截 `uidrange 0-99999`，导致 Wi-Fi 切换触发无线策略重协商 (`+EIWLPL`) 时，`UID 1001` 探测包坠入 IPv6 黑洞。
-
-3. **后台限制拦截 `VpnService` 切网 (`startForeground() not allowed`)**  
-   - 若 VPN 客户端被设为 `RUN_ANY_IN_BACKGROUND ignore`，切到后台开启 Wi-Fi 时，`VpnService` 重建隧道会被 `ActivityManager` 拦截。
-
-### 3. 一键根治方案 (`scripts/fix_vpn_wifi_ims.sh`)
-本项目内置 [`scripts/fix_vpn_wifi_ims.sh`](./scripts/fix_vpn_wifi_ims.sh)（及 Windows 双击版 [`scripts/fix_vpn_wifi_ims_windows.bat`](./scripts/fix_vpn_wifi_ims_windows.bat)），一键完成：
-- **解除 VPN 后台限制并加入 Doze 白名单**：自动放行 `RUN_ANY_IN_BACKGROUND`、`RUN_IN_BACKGROUND`、`START_FOREGROUND`；
-- **自动向 `FlClash` 注入 `UID 1001` 分流绕过配置**：直接修改 `FlutterSharedPreferences.xml`（兼容内置存储与扩展格式化存储 `/mnt/expand/...`），将 `com.mediatek.ims`、`com.android.phone`、`com.mediatek.telephony` 等 `UID 1001` 组件加入 `rejectList`，使 `tun0` 路由范围变为 `Uids: <{0-1000, 1002-99999}>`，从根源上杜绝 `com.mediatek.ims` 收到 `VpnTransportInfo`；
-- **立即唤醒挂起的 `MtkDynamicImsService`**：解除 30 分钟崩溃冻结，立即恢复 `ccmni0` IMS 专网与 VoLTE。
+### 2. 一键根治脚本（`scripts/fix_vpn_wifi_ims.sh` v1.5）
+- 自动兼容 **Magisk v31.1 `/debug_ramdisk/su`** 与常规 `su`；
+- 解除主流 VPN 客户端后台限制并自动加入 Doze 白名单；
+- **安全改写 `FlClash` `FlutterSharedPreferences.xml`**（v1.5 改用 `awk` 字面量切片替换 + XML 完整性校验与自动 `.bak` 回滚，彻底消除旧版 `sed` 展开 `&quot;` 中 `&` 符号导致配置损坏的隐患）：
+  - 开启 `accessControlProps` 绕过模式，排除 `UID 1001` 核心组件（`com.mediatek.ims` / `com.android.phone` / `com.mediatek.telephony` / `com.android.providers.telephony` / `com.android.mms.service`）；
+  - 默认一并绕过 `com.tencent.mm`、`com.sohu.inputmethod.sogou`、`com.weather.mjweather`（可传 `BYPASS_CN_IM=0` 关闭），并写入 `disable-keep-alive: true`（可传 `DISABLE_CLASH_KEEPALIVE=0` 关闭），同时解决纯 4G 下 FlClash 频繁拉起蜂窝射频唤醒与微信 `CLOSE-WAIT` 堆积问题；
+- 立即唤醒被挂起的 `MtkDynamicImsService`，验证 `ccmni0` IMS 专网与 `tun0` 排除 `UID 1001` 路由规则。
 
 ---
 
-## 🔍 七大待机省电优化原理（v1.4 升级：解锁后触发传感器隔离 + FlClash 4G 唤醒治理 + 防 Doze 重置）
+## 🔍 三、八大待机省电优化原理（v1.5 全面升级）
 
-1. **斩断运营商 2G/3G 退网搜网死循环与 5G SA 空载高功耗**  
-   锁定最优 4G LTE 频段，消除基带 `rejectCause=18` 死循环与 5G SA 弱信号发热。
-2. **极速深度休眠 + 防 GMS 重置锁（v1.3 升级）**  
-   通过 `device_config put device_idle` 持久化写入极速 Doze 参数（息屏 **60 秒**直入 Deep Doze），并新增 **`device_config set_sync_disabled_for_tests persistent`** 锁定云端同步，防止 GMS Phenotype 静默将 `device_idle` 清空回 AOSP 30/60 分钟默认值（实测多日重启后 Deep Doze 覆盖率达 **99.4%**）。
-3. **根治大局域网（如 `/20` 办公/医院网络）`wlan0` mDNS 组播唤醒风暴（保微信 TCP 单播秒推）**  
-   - 在不支持 APF 硬件字节码过滤的机型上，系统内置打印发现服务（`com.android.bips` / `com.google.android.printservice.recommendation`）常驻拉起 `mdnsd`，使 `wlan0` 持续订阅 `224.0.0.251` / `ff02::fb` 组播组，导致大子网内全网 mDNS 广播穿透休眠过滤器、每数秒踢醒一次 CPU（43 小时可达 `20,000+` 次 `276 wlan0` 唤醒）。
-   - 自动开启 `wifi_scan_throttled=1` 节流并停用无用打印组播监听，使 `wlan0` 退订 `224.0.0.251` / `ff02::fb`，网卡固件直接静默丢弃局域网无关广播，而**指向本机的微信 TCP 单播长连接与语音来电 100% 毫秒级唤醒不受影响**。
-4. **消除 Google 多账号无代理超时死锁与 `location.reporting` 重启复活（v1.3 升级）**  
-   - 遍历本机 `com.google` 账号，补齐 `isSyncable=0` (`code 19`) 彻底关闭 `gms.reminders` 与 `location.reporting`，并自动清理卡在未初始化状态 (`isSyncable=-1`) 反复重试的 `Google Keep` 同步；Root 下直接 `pm disable` GMS 的 4 个 `location.reporting` 后台上报组件（`ReportingSyncService` / `ReportingAndroidService` / `UploadGcmTaskService` / `GcmRegistrationReceiver`），彻底杜绝重启后复活。
-   - 支持通过 `PRIMARY_GOOGLE_ACCOUNT="xxx@gmail.com"` 仅保留主账号通讯录/日历/Tasks/Gmail 自动同步，自动关闭其余副账号后台自动同步。
-   - 默认压制无 VPN 直连国内网络时 **Google Play 商店 (`com.android.vending`)** 与 **Google App (`com.google.android.googlequicksearchbox`)** 的 180 秒后台超时死循环（移除 Doze/流量白名单 + `netpolicy` 后台移动流量黑名单 + AppOps 限制，前台打开下载/搜索不受影响；传入 `RESTRICT_GOOGLE_BG=0` 可跳过）。实测 Play 商店耗电 **-92.5%**、`PhoneskyJobServiceMain` 锁归零、彻底消除 `35.8°C` 烤机暴走。
-5. **AppOps + NetPolicy + 组件级后台推送治理（智能豁免 VPN 与微信推送，v1.3 升级）**  
-   针对小红书、微博、推特、淘宝、京东、高德、墨迹天气、搜狗输入法、TVB iNews 等后台偷跑/推送超时大户施加 `RUN_ANY_IN_BACKGROUND ignore` 及受限待机桶；v1.3 为搜狗输入法与 TVB iNews 增加 `netpolicy` 后台流量黑名单，并在 Root 下禁用搜狗内置 13 个第三方推送组件（`wakeupap` 从 194 次降至 `<4` 次，不影响本地打字）与 TVB iNews 的 6 个 FCM/HMS 推送组件（耗电 **-99.96%**），同时**完整保留 `FlClash` 等 VPN 与微信前台推送服务**。
-6. **常驻加速度计 `active → idle` 强制隔离 + 解锁后触发的 SELinux `Enforcing` 兼容开机脚本（v1.4 升级）**  
-   - 针对 `KeyMapper`（方向监听上游 Bug）及微信后台 `OrientationEventListener` 泄漏，改为**先切 `active` 再切 `idle`** 强制触发状态转换，绕过 AOSP `SensorService` 在覆写状态已为 `idle` 时跳过禁用现有连接的 Bug，使息屏硬件传感器真正归零（`0 active sensors`）。
-   - 修复旧版 `/system/etc/init/bb_power_opt.rc` 调用 `/system/xbin/su` 在 SELinux `Enforcing` 下触发 `avc: denied { getattr }` 的问题，并升级触发条件为 **`on property:sys.boot_completed=1 && property:sys.user.0.ce_available=true`**：`stop mdnsd` 在开机完成立即执行，而 `bb_power_opt` 等待用户首次解锁（FBE 解密、KeyMapper 与微信服务真正启动后）再分 **+15s / +60s / +120s** 三轮执行 `active → idle`，彻底消除「锁屏前跑完、解锁后重新泄漏」的时机盲区。
-7. **FlClash 纯 4G 待机唤醒风暴治理 + 内核唤醒锁归零（v1.4 新增）**  
-   - 针对纯 4G 开启 FlClash 时 `DPMAIF_AP` 蜂窝基带高频唤醒（每分钟 ~8 次、射频活跃率 >85%）的问题，建议同时启用两项关键调优：
-     1. 在 FlClash 分应用绕过列表（`accessControlProps.rejectList`）中保留 `UID 1001`（IMS/电话）的同时，追加微信（`com.tencent.mm`）、搜狗输入法（`com.sohu.inputmethod.sogou`）、墨迹天气（`com.weather.mjweather`）等纯国内应用，让微信推送长连接（`tencent.mm:push`）直连运营商 4G/Wi-Fi，消除 `tun0` / `127.0.0.1:7890` 中转导致的大量 `CLOSE-WAIT` 堆积；
-     2. 在 Mihomo / FlClash 内核覆写配置（`patchClashConfig` + `general-override-keys`）中开启 `disable-keep-alive: true`（并将 `keep-alive-idle` / `keep-alive-interval` 调大至 `600`），关闭默认 `15s/30s` 的 OS 级 TCP Keep-Alive 探活，避免在 4G RRC Tail 周期内反复拉起蜂窝射频（应用层心跳如 Google FCM `5228` 与微信推送不受影响）。
-   - 清理阻碍 CPU 深度休眠的无效唤醒锁，让 PMIC 顺畅拉低供电电压。
-
-> 📊 **v1.3 无 VPN 直连 53.7 小时复测验证**（Passport M1，含 17.1h 纯 4G / 99MB 流量）：单位时间 Partial WakeLock **下降 45.2%**，息屏深睡率提升至 **87.8%**，系统 `Pending Syncs` 从 35 降至 **9（-74%）**，白天 Wi-Fi 待机稳居 **1.1 ~ 1.2%/h（50 ~ 59 分钟/1%）**，冷重启验证 `bb_power_opt` 在 `Enforcing` 模式下 0 报错拉起。
+1. **基带 4G 节能锁定（防重启回退 5G NR）**：锁定 4G LTE 频段，去除 5G `NR` 搜网高功耗，并由 Magisk `service.sh` 开机后双次防回退加固。
+2. **强制开启 Doze 总开关 + 极速休眠防重置锁（v1.5 关键修复）**：
+   - 实测发现 `Hub-M1-Google` 等定制 ROM 默认 `mLightEnabled=false / mDeepEnabled=false`，导致息屏全程卡在 `device-idle-off`（约 `2.9%/h`）。
+   - v1.5 同时通过 `dumpsys deviceidle enable all`（即时生效）+ `AutoPowerModesOverlay.apk`（`config_enableAutoPowerModes=true`，重启永久生效）+ `device_config set_sync_disabled_for_tests persistent`（防止 GMS Phenotype 清空 `inactive_to=60000`）三重锁定，确保息屏 60 秒稳步进入深睡。
+3. **双命名空间 Wi-Fi 扫描抑制 + 大局域网 mDNS 组播清理（v1.5 升级）**：
+   - 补齐 Android 12+ `AdaptiveConnectivityEnabledSettingObserver` 实际读取的 **`settings put secure adaptive_connectivity_enabled 0`**（此前仅写 `global` 仍会显示 `adaptiveConnectivity=true`）并开启 `wifi_suspend_optimizations_enabled=1`；
+   - 停用后台打印发现服务与 `mdnsd`，清除 `wlan0` 对 `224.0.0.251` / `ff02::fb` 的组播订阅（微信单播 TCP 秒推 100% 保留）。
+4. **Google 多账号同步、GMS 组件禁用与残留周期任务清理（v1.5 升级）**：
+   - 关闭全部 Google 账号 `location.reporting` / `gms.reminders`（`code 12` + `code 19`），Root 下禁用 GMS 4 个上报组件，并**新增自动检索并 `cmd jobscheduler cancel` 清理残留 24h `SyncManagerJob`**；
+   - 支持 `PRIMARY_GOOGLE_ACCOUNT` 仅保留主账号同步；需要 Play Integrity（如 X/Twitter 登录校验）时可传 `RESTRICT_GOOGLE_BG=0` 豁免 Play 商店后台限制。
+5. **后台高耗电与新增 AI/社交应用压制（v1.5 升级）**：
+   - 覆盖小红书、抖音、淘宝、京东、高德、微博、搜狗输入法（含 13 个第三方推送组件）、TVB iNews（含 6 个推送组件），v1.5 新增 **`ai.x.grok`、`ai.x.grok.bot`、`com.openai.chatgpt`、`com.facebook.aura`** 的后台与唤醒锁限制（前台打开完全不受影响）；
+   - 严格豁免 `FlClash` 等 VPN、微信推送与黑莓 Hub。
+6. **常驻加速度计 `active → idle` 隔离 + `setsid` 零唤醒锁硬件守卫（v1.5 升级）**：
+   - 覆盖 `KeyMapper`、微信及新发现的 **`Spotify` (`com.spotify.music`)** 后台 `OrientationEventListener` 加速度计泄漏；
+   - Magisk `service.sh` 启动的独立守护进程使用 `CLOCK_MONOTONIC` 休眠（深睡时完全暂停、零唤醒锁），仅当 `dumpsys sensorservice` 的 `Active sensors:` 确实开启硬件加速度计且对应 App 不在前台时自动重隔离，不打扰微信扫码拍照与 Spotify 听歌。
+7. **FlClash 纯 4G 待机唤醒风暴治理**：自动集成至 `fix_vpn_wifi_ims.sh`，`disable-keep-alive: true` + 国内 IM 直连。
+8. **v1.5 增强诊断工具（`scripts/diagnose.sh`）**：一键核验 Doze 总开关（`enabled all/deep/light`）、SIM 0 是否误开 `NR`、`secure.adaptive_connectivity_enabled`、企业 Wi-Fi `MBO_OCE` 踢线计数、黑莓四点叠加层、零唤醒锁守卫 PID 与硬件激活传感器清单。
 
 ---
 
 ## 🚀 极速上手使用指南
 
-### 方式 1：Windows 电脑一键运行
+### 1. 刷入黑莓四点 + 永久 Doze Magisk 模块（有 Root 强烈推荐）
+在 Magisk 管理器中直接刷入 [`magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip`](./magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip) 并重启一次。
 
-1. 手机连上电脑，开启【USB 调试】；
-2. 下载本项目 Release 或克隆仓库：
-   - 双击 **`scripts/optimize_windows.bat`**：执行全套极限省电优化；
-   - 双击 **`scripts/fix_vpn_wifi_ims_windows.bat`**：一键修复 VPN 与 Wi-Fi 切换导致的 IMS/VoLTE 错误。
-
-### 方式 2：macOS / Linux 电脑一键运行
-
+### 2. 电脑一键运行脚本（macOS / Linux）
 ```bash
-# 1. 克隆项目
+# 1. 克隆仓库
 git clone https://github.com/ikimi615/passport-m1-battery-optimizer.git
 cd passport-m1-battery-optimizer
 
-# 2. 执行极限待机省电优化
+# 2. 执行极限待机省电优化（如需常开 VPN 且使用 Play Integrity / X 登录，建议加 RESTRICT_GOOGLE_BG=0）
 adb push scripts/optimize.sh /data/local/tmp/
-adb shell "sh /data/local/tmp/optimize.sh"
+adb shell "RESTRICT_GOOGLE_BG=0 sh /data/local/tmp/optimize.sh"
 
-# 3. 执行 VPN <-> Wi-Fi 切换 IMS/VoLTE 崩溃根治修复
+# 3. 执行 VPN <-> Wi-Fi 切换 IMS/VoLTE 崩溃根治 + FlClash 4G 省电配置
 adb push scripts/fix_vpn_wifi_ims.sh /data/local/tmp/
 adb shell "sh /data/local/tmp/fix_vpn_wifi_ims.sh"
+
+# 4. 随时诊断电量、Doze 开关、传感器与网络状态
+adb push scripts/diagnose.sh /data/local/tmp/
+adb shell "sh /data/local/tmp/diagnose.sh"
 ```
 
-### 方式 3：手机端本地直接运行（MT 管理器 / Termux / Shizuku）
-
-* **若手机已 Root**：在 MT 管理器中点击 `scripts/optimize.sh` 或 `scripts/fix_vpn_wifi_ims.sh`，勾选【以 root 身份运行】。
-* **若手机未 Root**：通过 **Shizuku** 终端执行脚本，并在 `FlClash` 内开启【访问控制 / 分应用代理 -> 绕过模式】，取消隐藏系统应用，勾选 `com.mediatek.ims` 与 `电话 (com.android.phone)`。
+### 3. Windows 一键运行
+连接 USB 调试后，直接双击：
+- [`scripts/optimize_windows.bat`](./scripts/optimize_windows.bat)：一键执行全套省电优化；
+- [`scripts/fix_vpn_wifi_ims_windows.bat`](./scripts/fix_vpn_wifi_ims_windows.bat)：一键修复 VPN/Wi-Fi 切换 IMS/VoLTE 错误。
 
 ---
 
-## 🛠️ 工具集说明
+## 🛠️ 仓库文件清单
 
-* [`scripts/optimize.sh`](./scripts/optimize.sh)：一键综合待机省电优化脚本（已内置 VPN 后台豁免保护）。
-* [`scripts/optimize_windows.bat`](./scripts/optimize_windows.bat)：Windows 一键省电优化批处理。
-* [`scripts/fix_vpn_wifi_ims.sh`](./scripts/fix_vpn_wifi_ims.sh)：**VPN 与 Wi-Fi 切换导致 IMS/VoLTE 错误专项修复脚本**。
-* [`scripts/fix_vpn_wifi_ims_windows.bat`](./scripts/fix_vpn_wifi_ims_windows.bat)：Windows 一键修复 VPN/Wi-Fi IMS 错误批处理。
-* [`scripts/diagnose.sh`](./scripts/diagnose.sh)：电量诊断工具，一键检测深睡百分比、机身温度与耗电前五大应用。
-* [`scripts/restore.sh`](./scripts/restore.sh)：一键安全回滚脚本，恢复 Android 出厂默认电量与后台设置。
+* [`magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip`](./magisk/M1-BlackBerry-4Dot-PowerOpt-v1.5.zip)：**Magisk 一体化模块**（黑莓四点状态栏图标 + 永久 Doze/App Standby 叠加层 + 开机 4G 锁与零唤醒锁传感器守卫）。
+* [`magisk/README.md`](./magisk/README.md)：Magisk 模块详细构成、安装与回滚说明。
+* [`scripts/optimize.sh`](./scripts/optimize.sh)：v1.5 一键综合待机省电优化脚本（兼容 Root / Magisk v31.1 / ADB / Shizuku）。
+* [`scripts/fix_vpn_wifi_ims.sh`](./scripts/fix_vpn_wifi_ims.sh)：v1.5 VPN/Wi-Fi 切换 IMS/VoLTE 崩溃修复 + FlClash 省电绕过脚本。
+* [`scripts/diagnose.sh`](./scripts/diagnose.sh)：v1.5 电量与待机健康度全面诊断脚本。
+* [`scripts/restore.sh`](./scripts/restore.sh)：v1.5 一键安全回滚脚本。
+* [`scripts/optimize_windows.bat`](./scripts/optimize_windows.bat) / [`scripts/fix_vpn_wifi_ims_windows.bat`](./scripts/fix_vpn_wifi_ims_windows.bat)：Windows 双击一键运行脚本。
+* [`SKILL.md`](./SKILL.md) / [`android-battery-optimizer.zip`](./android-battery-optimizer.zip)：Antigravity / Agent Skill 定义与完整打包压缩包。
 
 ---
 

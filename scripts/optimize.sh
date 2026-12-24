@@ -1,8 +1,8 @@
 #!/bin/sh
 # ==============================================================================
-# Android Deep Sleep & Battery Optimizer v1.4 (Dual Mode: Root & No-Root ADB/Shizuku)
-# Target: Android 10 - 15 (Tested on Passport M1 MT6877, Snapdragon, Custom ROMs)
-# Preserves real-time IM push (WeChat TCP unicast & Clash VPN)
+# Android Deep Sleep & Battery Optimizer v1.5 (Dual Mode: Root & No-Root ADB/Shizuku)
+# Target: Android 10 - 15 (Tested on Passport M1 MT6877 Hub-M1-Google & LineageOS)
+# Preserves real-time IM push (WeChat TCP unicast & FlClash VPN)
 # ==============================================================================
 
 set -e
@@ -15,19 +15,30 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}     Android Deep Sleep & Battery Optimizer v1.4      ${NC}"
+echo "${CYAN}     Android Deep Sleep & Battery Optimizer v1.5      ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
+
+find_su() {
+    for CANDIDATE in /debug_ramdisk/su /sbin/su /system/bin/su /system/xbin/su; do
+        if [ -x "$CANDIDATE" ]; then
+            echo "$CANDIDATE"
+            return 0
+        fi
+    done
+    which su 2>/dev/null || true
+}
 
 if [ "$CURRENT_UID" = "0" ]; then
     echo "${GREEN}[权限状态] 已获取最高 Root 权限，进入全功能极限优化模式 (含组件禁用与开机持久化)。${NC}"
 elif [ "$CURRENT_UID" = "2000" ]; then
     echo "${GREEN}[权限状态] 已获取 ADB / Shizuku (Shell) 权限，免 Root 优化模式已生效！${NC}"
 else
-    if which su >/dev/null 2>&1 || [ -x /system/bin/su ] || [ -x /system/xbin/su ]; then
-        echo "${YELLOW}[INFO] 检测到当前非 Root，正在尝试申请 Root 提权 (su)...${NC}"
-        exec su -c "sh \"$0\" \"$@\""
+    SU_BIN=$(find_su)
+    if [ -n "$SU_BIN" ]; then
+        echo "${YELLOW}[INFO] 检测到当前非 Root，正在通过 $SU_BIN 申请 Root 提权...${NC}"
+        exec "$SU_BIN" -c "PRIMARY_GOOGLE_ACCOUNT='${PRIMARY_GOOGLE_ACCOUNT:-}' RESTRICT_GOOGLE_BG='${RESTRICT_GOOGLE_BG:-1}' SKIP_RESET='${SKIP_RESET:-0}' sh \"$0\" \"$@\""
     else
         echo "${RED}[ERROR] 当前权限不足 (UID: $CURRENT_UID)。本脚本需要 Root 权限或 ADB/Shizuku (Shell) 权限。${NC}"
         echo "${YELLOW}解决方案：${NC}"
@@ -47,9 +58,9 @@ cmd phone set-allowed-network-types-for-users -s 0 01001111101111111111 2>/dev/n
 settings put global preferred_network_mode 9 2>/dev/null || true
 settings put global preferred_network_mode1 9 2>/dev/null || true
 settings put global mobile_data_always_on 0 2>/dev/null || true
-echo "${GREEN}  ✓ 基带搜网死循环防御与 4G 节能频段已锁定${NC}"
+echo "${GREEN}  ✓ 基带搜网死循环防御与 4G 节能频段已锁定 (去除 5G NR)${NC}"
 
-echo "${BLUE}[2/7] 正在配置极速深度休眠策略 (持久化 DeviceConfig Doze + 锁定防 GMS 重置)...${NC}"
+echo "${BLUE}[2/7] 正在启用并锁定极速深度休眠策略 (Doze 强制启用 + DeviceConfig 防重置锁)...${NC}"
 dumpsys deviceidle enable all >/dev/null 2>&1 || true
 
 device_config put device_idle inactive_to 60000 2>/dev/null || true
@@ -69,17 +80,22 @@ device_config put device_idle quick_doze_delay_to 30000 2>/dev/null || true
 device_config put device_idle light_after_inactive_to 5000 2>/dev/null || true
 device_config put device_idle light_pre_idle_to 10000 2>/dev/null || true
 device_config put device_idle light_idle_to 180000 2>/dev/null || true
-# 锁定 DeviceConfig 云端同步，防止 GMS Phenotype 静默将 device_idle 清空回 AOSP 30/60 分钟默认值
+# 锁定 DeviceConfig 云端同步，防止 GMS Phenotype 静默将 device_idle 清空回 AOSP 默认值
 device_config set_sync_disabled_for_tests persistent 2>/dev/null || true
-echo "${GREEN}  ✓ 极速休眠参数已写入并锁定防重置 (息屏 60s 内进深睡，重启不失效)${NC}"
+DOZE_ON=$(dumpsys deviceidle enabled all 2>/dev/null | tr -d ' \r\n' || echo "0")
+echo "${GREEN}  ✓ 极速休眠参数已写入并锁定防重置 (enabled_all=${DOZE_ON}，息屏 60s 内进深睡)${NC}"
+echo "${YELLOW}  提示：若所刷 ROM 默认关闭 config_enableAutoPowerModes，请配合刷入仓库内 Magisk 模块 M1-BlackBerry-4Dot-PowerOpt-v1.5.zip 实现重启永久生效。${NC}"
 
-echo "${BLUE}[3/7] 正在治理 Wi-Fi 扫描节流与大局域网组播唤醒风暴 (保留微信 TCP 单播秒推)...${NC}"
+echo "${BLUE}[3/7] 正在治理 Wi-Fi 扫描节流、双命名空间自适应连接与 mDNS 组播唤醒风暴...${NC}"
 settings put global wifi_scan_always_enabled 0 2>/dev/null || true
 settings put global ble_scan_always_enabled 0 2>/dev/null || true
 settings put global wifi_scan_throttled 1 2>/dev/null || true
 settings put global wifi_wakeup_enabled 0 2>/dev/null || true
 settings put global network_recommendations_enabled 0 2>/dev/null || true
+settings put global wifi_suspend_optimizations_enabled 1 2>/dev/null || true
+# Android 12+ 的 AdaptiveConnectivityEnabledSettingObserver 读取 secure 命名空间，双写防漏
 settings put global adaptive_connectivity_enabled 0 2>/dev/null || true
+settings put secure adaptive_connectivity_enabled 0 2>/dev/null || true
 
 # 停用系统后台常驻打印发现服务 (避免拉起 mdnsd 订阅 224.0.0.251 / ff02::fb 导致大子网组播包穿透休眠过滤频繁踢醒 wlan0)
 pm disable-user --user 0 com.google.android.printservice.recommendation >/dev/null 2>&1 || true
@@ -87,9 +103,9 @@ pm disable-user --user 0 com.android.bips >/dev/null 2>&1 || true
 if [ "$CURRENT_UID" = "0" ]; then
     stop mdnsd 2>/dev/null || true
 fi
-echo "${GREEN}  ✓ Wi-Fi 扫描节流已启用，wlan0 局域网 mDNS 组播唤醒源已清除${NC}"
+echo "${GREEN}  ✓ Wi-Fi 扫描节流与双命名空间自适应连接已关闭，wlan0 mDNS 组播唤醒源已清除${NC}"
 
-echo "${BLUE}[4/7] 正在治理 Google 多账号直连同步超时死锁与 GMS 位置上报复活...${NC}"
+echo "${BLUE}[4/7] 正在治理 Google 多账号同步超时死锁、GMS 位置上报复活与残留周期任务...${NC}"
 cmd appops set --uid com.google.android.gms BLUETOOTH_SCAN ignore 2>/dev/null || true
 
 # Root 下直接禁用 GMS location.reporting 后台服务组件，防止重启后 GMS 自动将各账号重新改回 1/true
@@ -133,7 +149,15 @@ for ACC in $GOOGLE_ACCOUNTS; do
     SYNC_COUNT=$((SYNC_COUNT + 1))
 done
 
-# 压制无 VPN 直连国内网络时 Play 商店 / Google App 的 180s 后台超时死循环 (前台打开下载/搜索不受影响；传 RESTRICT_GOOGLE_BG=0 可跳过)
+# 清理残留的 SyncManagerJob 24h 周期调度任务 (JobId=xxxxxx)
+ORPHAN_JOBS=$(dumpsys content 2>/dev/null | awk '/location\.reporting|gms\.reminders/ {for(i=1;i<=NF;i++) if($i ~ /^JobId=/){sub("JobId=","",$i); print $i}}' | sort -u)
+for JID in $ORPHAN_JOBS; do
+    cmd jobscheduler cancel -u 0 android "$JID" >/dev/null 2>&1 || true
+    echo "  - 已清除残留定位/提醒周期任务: android/#$JID"
+done
+
+# 压制无 VPN 直连国内网络时 Play 商店 / Google App 的 180s 后台超时死循环
+# 注意：如常开 VPN 且需要 Play Integrity (如 X/Twitter 登录验证)，请传 RESTRICT_GOOGLE_BG=0 跳过 Play 商店后台限制
 if [ "${RESTRICT_GOOGLE_BG:-1}" = "1" ]; then
     dumpsys deviceidle whitelist -com.google.android.googlequicksearchbox >/dev/null 2>&1 || true
     for G_PKG in com.android.vending com.google.android.googlequicksearchbox; do
@@ -153,7 +177,7 @@ if [ "${RESTRICT_GOOGLE_BG:-1}" = "1" ]; then
 fi
 echo "${GREEN}  ✓ 已优化 $SYNC_COUNT 个 Google 账号同步与后台超时锁策略${NC}"
 
-echo "${BLUE}[5/7] 正在压制后台高耗电与空转推送应用 (智能豁免 VPN 与微信推送)...${NC}"
+echo "${BLUE}[5/7] 正在压制后台高耗电与 AI/社交偷跑应用 (智能豁免 VPN、微信推送与黑莓 Hub)...${NC}"
 TARGET_APPS="
 com.xingin.xhs
 com.weather.mjweather
@@ -162,11 +186,14 @@ com.ss.android.ugc.aweme
 com.taobao.taobao
 com.jingdong.app.mall
 com.autonavi.minimap
-com.twitter.android
 com.sina.weibo
 com.huawei.hwid
 com.sohu.inputmethod.sogou
 com.tvb.iNews
+ai.x.grok
+ai.x.grok.bot
+com.openai.chatgpt
+com.facebook.aura
 "
 
 # 确保 VPN 核心服务 (FlClash 等) 不被后台限制拦截 VpnService 网络切换，避免切 Wi-Fi 时触发 IMS 断联
@@ -184,14 +211,20 @@ for PKG in $TARGET_APPS; do
     if pm list packages 2>/dev/null | grep -q "^package:$PKG$"; then
         cmd appops set "$PKG" RUN_ANY_IN_BACKGROUND ignore 2>/dev/null || true
         cmd appops set "$PKG" RUN_IN_BACKGROUND ignore 2>/dev/null || true
-        if [ "$PKG" = "com.sohu.inputmethod.sogou" ] || [ "$PKG" = "com.tvb.iNews" ]; then
-            PKG_UID=$(get_pkg_uid "$PKG")
-            cmd appops set "$PKG" WAKE_LOCK ignore 2>/dev/null || true
-            cmd activity set-standby-bucket "$PKG" restricted 2>/dev/null || true
-            if [ -n "$PKG_UID" ]; then
-                cmd netpolicy add restrict-background-blacklist "$PKG_UID" >/dev/null 2>&1 || true
-            fi
-        fi
+        case "$PKG" in
+            com.sohu.inputmethod.sogou|com.tvb.iNews)
+                PKG_UID=$(get_pkg_uid "$PKG")
+                cmd appops set "$PKG" WAKE_LOCK ignore 2>/dev/null || true
+                cmd activity set-standby-bucket "$PKG" restricted 2>/dev/null || true
+                if [ -n "$PKG_UID" ]; then
+                    cmd netpolicy add restrict-background-blacklist "$PKG_UID" >/dev/null 2>&1 || true
+                fi
+                ;;
+            ai.x.grok|ai.x.grok.bot|com.openai.chatgpt|com.facebook.aura)
+                cmd appops set "$PKG" WAKE_LOCK ignore 2>/dev/null || true
+                cmd activity set-standby-bucket "$PKG" restricted 2>/dev/null || true
+                ;;
+        esac
         echo "  - 已限制后台运行: $PKG"
         RESTRICT_COUNT=$((RESTRICT_COUNT + 1))
     fi
@@ -231,24 +264,26 @@ if [ "$CURRENT_UID" = "0" ]; then
         done
     fi
 fi
-echo "${GREEN}  ✓ 目标后台高耗电应用已压制 ($RESTRICT_COUNT 个应用已限制，微信后台推送完整保留)${NC}"
+echo "${GREEN}  ✓ 目标后台高耗电应用已压制 ($RESTRICT_COUNT 个应用已限制，微信推送/VPN/黑莓 Hub 完整保留)${NC}"
 
-echo "${BLUE}[6/7] 正在隔离常驻加速度计传感器泄漏 (active -> idle) 并写入 SELinux 兼容开机脚本...${NC}"
-for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm; do
+echo "${BLUE}[6/7] 正在隔离常驻加速度计传感器泄漏 (KeyMapper / 微信 / Spotify) 并配置开机持久守卫...${NC}"
+for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm com.spotify.music; do
     if pm list packages 2>/dev/null | grep -q "^package:$SENSOR_PKG$"; then
         # 先切 active 再切 idle，绕过 AOSP SensorService 在覆写状态已为 idle 时跳过禁用现有连接的坑
         /system/bin/cmd sensorservice set-uid-state "$SENSOR_PKG" active 2>/dev/null || true
         /system/bin/cmd sensorservice set-uid-state "$SENSOR_PKG" idle 2>/dev/null || true
-        echo "  - 已强制隔离后台常驻传感器: $SENSOR_PKG (不影响按键映射与微信消息推送)"
+        echo "  - 已强制隔离后台常驻传感器: $SENSOR_PKG (不影响按键映射、微信推送与音乐播放)"
     fi
 done
 
 if [ "$CURRENT_UID" = "0" ]; then
-    if mount -o rw,remount /system 2>/dev/null; then
-        # 使用 /system/bin/sh + seclabel u:r:shell:s0 (避免 init 在 Enforcing 下访问 /system/xbin/su 触发 avc: denied)
-        # stop mdnsd 在 sys.boot_completed=1 原生执行；传感器隔离等待首次解锁 (sys.user.0.ce_available=true) 后分 +15s / +60s / +120s 三轮执行 active -> idle，避免锁屏前空跑漏掉解锁后才启动的 KeyMapper/微信
+    if [ -x /data/adb/modules/m1-bb-status-power/service.sh ]; then
+        /system/bin/sh /data/adb/modules/m1-bb-status-power/service.sh --start-guard-only 2>/dev/null || true
+        echo "${GREEN}  ✓ 检测到 Magisk 模块 m1-bb-status-power，已立即拉起零唤醒锁传感器守卫${NC}"
+    elif mount -o rw,remount /system 2>/dev/null; then
+        # 非 Magisk 动态分区旧系统回退写入 /system/etc/init/bb_power_opt.rc
         cat << 'EOF' > /system/etc/init/bb_power_opt.rc
-service bb_power_opt /system/bin/sh -c "sleep 15; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; sleep 45; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; sleep 60; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle"
+service bb_power_opt /system/bin/sh -c "sleep 15; /system/bin/dumpsys deviceidle enable all; /system/bin/cmd phone set-allowed-network-types-for-users -s 0 01001111101111111111; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; /system/bin/cmd sensorservice set-uid-state com.spotify.music active; /system/bin/cmd sensorservice set-uid-state com.spotify.music idle; sleep 45; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; /system/bin/cmd sensorservice set-uid-state com.spotify.music active; /system/bin/cmd sensorservice set-uid-state com.spotify.music idle; sleep 120; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper active; /system/bin/cmd sensorservice set-uid-state io.github.sds100.keymapper idle; /system/bin/cmd sensorservice set-uid-state com.tencent.mm active; /system/bin/cmd sensorservice set-uid-state com.tencent.mm idle; /system/bin/cmd sensorservice set-uid-state com.spotify.music active; /system/bin/cmd sensorservice set-uid-state com.spotify.music idle"
     class late_start
     user shell
     group shell
@@ -268,6 +303,8 @@ EOF
         sync
         mount -o ro,remount /system 2>/dev/null || true
         echo "${GREEN}  ✓ 已写入 SELinux Enforcing 兼容版 /system/etc/init/bb_power_opt.rc (重启自动生效)${NC}"
+    else
+        echo "${YELLOW}  - 当前 /system 为只读动态分区，请刷入 Magisk 模块 M1-BlackBerry-4Dot-PowerOpt-v1.5.zip 实现无系统开机持久化${NC}"
     fi
 fi
 
@@ -281,5 +318,5 @@ fi
 
 echo ""
 echo "${GREEN}======================================================${NC}"
-echo "${GREEN}   🎉 v1.4 优化全部完成！手机息屏后将获得极限省电待机。 ${NC}"
+echo "${GREEN}   🎉 v1.5 优化全部完成！手机息屏后将获得极限省电待机。 ${NC}"
 echo "${GREEN}======================================================${NC}"

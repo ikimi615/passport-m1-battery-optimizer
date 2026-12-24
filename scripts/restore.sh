@@ -1,6 +1,6 @@
 #!/bin/sh
 # ==============================================================================
-# Android Battery Settings Restore v1.3 (Rollback to Stock Defaults)
+# Android Battery Settings Restore v1.5 (Rollback to Stock Defaults)
 # ==============================================================================
 
 set -e
@@ -12,15 +12,26 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}       恢复 Android 原厂默认电量与休眠配置 (v1.3)     ${NC}"
+echo "${CYAN}       恢复 Android 原厂默认电量与休眠配置 (v1.5)     ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
 
+find_su() {
+    for CANDIDATE in /debug_ramdisk/su /sbin/su /system/bin/su /system/xbin/su; do
+        if [ -x "$CANDIDATE" ]; then
+            echo "$CANDIDATE"
+            return 0
+        fi
+    done
+    which su 2>/dev/null || true
+}
+
 if [ "$CURRENT_UID" != "0" ] && [ "$CURRENT_UID" != "2000" ]; then
-    if which su >/dev/null 2>&1 || [ -x /system/bin/su ] || [ -x /system/xbin/su ]; then
-        echo "${YELLOW}[INFO] 正在申请 Root 提权 (su)...${NC}"
-        exec su -c "sh \"$0\" \"$@\""
+    SU_BIN=$(find_su)
+    if [ -n "$SU_BIN" ]; then
+        echo "${YELLOW}[INFO] 正在通过 $SU_BIN 申请 Root 提权...${NC}"
+        exec "$SU_BIN" -c "sh \"$0\" \"$@\""
     else
         echo "${RED}[ERROR] 当前权限不足。本脚本需要 Root 权限或 ADB/Shizuku (Shell) 权限。${NC}"
         exit 1
@@ -42,12 +53,19 @@ settings delete global ble_scan_always_enabled 2>/dev/null || true
 settings delete global wifi_scan_throttled 2>/dev/null || true
 settings delete global wifi_wakeup_enabled 2>/dev/null || true
 settings delete global network_recommendations_enabled 2>/dev/null || true
+settings delete global wifi_suspend_optimizations_enabled 2>/dev/null || true
 settings delete global adaptive_connectivity_enabled 2>/dev/null || true
+settings delete secure adaptive_connectivity_enabled 2>/dev/null || true
 pm enable com.google.android.printservice.recommendation >/dev/null 2>&1 || true
 pm enable com.android.bips >/dev/null 2>&1 || true
 
-echo "正在恢复传感器状态、后台流量黑名单与应用后台运行限制..."
-for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm; do
+echo "正在停止传感器守卫并恢复传感器状态、后台流量黑名单与应用后台运行限制..."
+if [ -f /dev/.m1_sensor_guard.pid ]; then
+    GPID=$(cat /dev/.m1_sensor_guard.pid 2>/dev/null || true)
+    [ -n "$GPID" ] && kill "$GPID" 2>/dev/null || true
+    rm -f /dev/.m1_sensor_guard.pid 2>/dev/null || true
+fi
+for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm com.spotify.music; do
     /system/bin/cmd sensorservice reset-uid-state "$SENSOR_PKG" 2>/dev/null || true
 done
 cmd appops set --uid com.google.android.gms BLUETOOTH_SCAN allow 2>/dev/null || true
@@ -67,6 +85,10 @@ com.sina.weibo
 com.huawei.hwid
 com.sohu.inputmethod.sogou
 com.tvb.iNews
+ai.x.grok
+ai.x.grok.bot
+com.openai.chatgpt
+com.facebook.aura
 "
 
 for PKG in $RESTRICTED_APPS; do
@@ -125,3 +147,4 @@ fi
 
 echo ""
 echo "${GREEN}✓ 所有电量、传感器、组件与网络参数已成功恢复为系统默认设置！${NC}"
+echo "${YELLOW}提示：如曾刷入 Magisk 模块 m1-bb-status-power，可在 Magisk 管理器中一键禁用或卸载。${NC}"
