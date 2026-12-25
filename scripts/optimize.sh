@@ -1,6 +1,6 @@
 #!/bin/sh
 # ==============================================================================
-# Android Deep Sleep & Battery Optimizer v1.5 (Dual Mode: Root & No-Root ADB/Shizuku)
+# Android Deep Sleep & Battery Optimizer v1.6 (Dual Mode: Root & No-Root ADB/Shizuku)
 # Target: Android 10 - 15 (Tested on Passport M1 MT6877 Hub-M1-Google & LineageOS)
 # Preserves real-time IM push (WeChat TCP unicast & FlClash VPN)
 # ==============================================================================
@@ -15,7 +15,7 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}     Android Deep Sleep & Battery Optimizer v1.5      ${NC}"
+echo "${CYAN}     Android Deep Sleep & Battery Optimizer v1.6      ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
@@ -84,7 +84,7 @@ device_config put device_idle light_idle_to 180000 2>/dev/null || true
 device_config set_sync_disabled_for_tests persistent 2>/dev/null || true
 DOZE_ON=$(dumpsys deviceidle enabled all 2>/dev/null | tr -d ' \r\n' || echo "0")
 echo "${GREEN}  ✓ 极速休眠参数已写入并锁定防重置 (enabled_all=${DOZE_ON}，息屏 60s 内进深睡)${NC}"
-echo "${YELLOW}  提示：若所刷 ROM 默认关闭 config_enableAutoPowerModes，请配合刷入仓库内 Magisk 模块 M1-BlackBerry-4Dot-PowerOpt-v1.5.zip 实现重启永久生效。${NC}"
+echo "${YELLOW}  提示：若所刷 ROM 默认关闭 config_enableAutoPowerModes，请配合刷入仓库内 Magisk 模块 M1-BlackBerry-4Dot-PowerOpt-v1.6.zip 实现重启永久生效。${NC}"
 
 echo "${BLUE}[3/7] 正在治理 Wi-Fi 扫描节流、双命名空间自适应连接与 mDNS 组播唤醒风暴...${NC}"
 settings put global wifi_scan_always_enabled 0 2>/dev/null || true
@@ -194,6 +194,8 @@ ai.x.grok
 ai.x.grok.bot
 com.openai.chatgpt
 com.facebook.aura
+flar2.devcheck
+ginlemon.iconpackstudio
 "
 
 # 确保 VPN 核心服务 (FlClash 等) 不被后台限制拦截 VpnService 网络切换，避免切 Wi-Fi 时触发 IMS 断联
@@ -220,7 +222,7 @@ for PKG in $TARGET_APPS; do
                     cmd netpolicy add restrict-background-blacklist "$PKG_UID" >/dev/null 2>&1 || true
                 fi
                 ;;
-            ai.x.grok|ai.x.grok.bot|com.openai.chatgpt|com.facebook.aura)
+            ai.x.grok|ai.x.grok.bot|com.openai.chatgpt|com.facebook.aura|flar2.devcheck|ginlemon.iconpackstudio)
                 cmd appops set "$PKG" WAKE_LOCK ignore 2>/dev/null || true
                 cmd activity set-standby-bucket "$PKG" restricted 2>/dev/null || true
                 ;;
@@ -266,7 +268,7 @@ if [ "$CURRENT_UID" = "0" ]; then
 fi
 echo "${GREEN}  ✓ 目标后台高耗电应用已压制 ($RESTRICT_COUNT 个应用已限制，微信推送/VPN/黑莓 Hub 完整保留)${NC}"
 
-echo "${BLUE}[6/7] 正在隔离常驻加速度计传感器泄漏 (KeyMapper / 微信 / Spotify) 并配置开机持久守卫...${NC}"
+echo "${BLUE}[6/7] 正在隔离常驻加速度计泄漏、静默 MT6877 串口 printk 防黑屏并配置开机持久守卫...${NC}"
 for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm com.spotify.music; do
     if pm list packages 2>/dev/null | grep -q "^package:$SENSOR_PKG$"; then
         # 先切 active 再切 idle，绕过 AOSP SensorService 在覆写状态已为 idle 时跳过禁用现有连接的坑
@@ -277,9 +279,17 @@ for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm com.spotify.music; d
 done
 
 if [ "$CURRENT_UID" = "0" ]; then
+    # 立即静默 MT6877 ttyS0 串口 printk，防止刷屏饿死 console_sem 锁死 hwcomposer FBIOBLANK 引发黑屏死锁
+    if [ -e /sys/module/mtk_printk_ctrl/parameters/disable_uart ]; then
+        echo "1 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
+        echo 1 > /sys/module/mtk_printk_ctrl/parameters/disable_uart 2>/dev/null || true
+        [ -e /proc/mtprintk ] && echo 0 > /proc/mtprintk 2>/dev/null || true
+        echo "${GREEN}  ✓ 已静默 MT6877 串口 printk (printk=1 4 1 7, disable_uart=1)，消除 console_sem 黑屏死锁风险${NC}"
+    fi
     if [ -x /data/adb/modules/m1-bb-status-power/service.sh ]; then
+        /system/bin/sh /data/adb/modules/m1-bb-status-power/service.sh --silence-printk 2>/dev/null || true
         /system/bin/sh /data/adb/modules/m1-bb-status-power/service.sh --start-guard-only 2>/dev/null || true
-        echo "${GREEN}  ✓ 检测到 Magisk 模块 m1-bb-status-power，已立即拉起零唤醒锁传感器守卫${NC}"
+        echo "${GREEN}  ✓ 检测到 Magisk 模块 m1-bb-status-power，已拉起零唤醒锁守卫与相机/串口保护${NC}"
     elif mount -o rw,remount /system 2>/dev/null; then
         # 非 Magisk 动态分区旧系统回退写入 /system/etc/init/bb_power_opt.rc
         cat << 'EOF' > /system/etc/init/bb_power_opt.rc
@@ -304,7 +314,7 @@ EOF
         mount -o ro,remount /system 2>/dev/null || true
         echo "${GREEN}  ✓ 已写入 SELinux Enforcing 兼容版 /system/etc/init/bb_power_opt.rc (重启自动生效)${NC}"
     else
-        echo "${YELLOW}  - 当前 /system 为只读动态分区，请刷入 Magisk 模块 M1-BlackBerry-4Dot-PowerOpt-v1.5.zip 实现无系统开机持久化${NC}"
+        echo "${YELLOW}  - 当前 /system 为只读动态分区，请刷入 Magisk 模块 M1-BlackBerry-4Dot-PowerOpt-v1.6.zip 实现无系统开机持久化${NC}"
     fi
 fi
 
@@ -318,5 +328,5 @@ fi
 
 echo ""
 echo "${GREEN}======================================================${NC}"
-echo "${GREEN}   🎉 v1.5 优化全部完成！手机息屏后将获得极限省电待机。 ${NC}"
+echo "${GREEN}   🎉 v1.6 优化全部完成！手机息屏后将获得极限省电待机。 ${NC}"
 echo "${GREEN}======================================================${NC}"

@@ -1,12 +1,15 @@
 #!/bin/sh
 # ==============================================================================
-# Passport M1 & MTK Android 12+ VPN/Wi-Fi Switching IMS & VoLTE Crash Fixer v1.5
+# Passport M1 & MTK Android 12+ VPN/Wi-Fi Switching IMS & VoLTE Crash Fixer v1.6
 # Fixes:
 #   1. java.lang.ClassCastException: android.net.VpnTransportInfo cannot be cast
 #      to android.net.wifi.WifiInfo at com.mediatek.wfo.impl.WifiPdnHandler.isPrimaryWifi
 #   2. UID 1001 (com.mediatek.ims / com.android.phone) IPv6 blackhole & routing hijack
 #   3. ActivityManager: Service.startForeground() not allowed due to bg restriction
-#   4. FlClash 4G keep-alive wakeup storm (disable-keep-alive + CN IM direct bypass)
+#   4. FlClash 4G & relay 90s keep-alive wakeup storm:
+#      - Default VPN_MODE=bypass (rejectSelected: excludes UID 1001 + optional CN IM)
+#      - Optional VPN_MODE=whitelist (acceptSelected: only overseas/Google/AI/mail apps
+#        use tun0, eliminating idle relay TCP sockets while keeping IMS & CN apps direct)
 #   5. Magisk v31.1 (/debug_ramdisk/su) compatibility & safe XML/JSON patching
 # ==============================================================================
 
@@ -20,7 +23,7 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo "${CYAN}================================================================${NC}"
-echo "${CYAN}  Passport M1 VPN <-> Wi-Fi 切换 IMS/VoLTE 修复工具 (v1.5)      ${NC}"
+echo "${CYAN}  Passport M1 VPN <-> Wi-Fi 切换 IMS/VoLTE 修复工具 (v1.6)      ${NC}"
 echo "${CYAN}================================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
@@ -39,7 +42,7 @@ if [ "$CURRENT_UID" != "0" ]; then
     SU_BIN=$(find_su)
     if [ -n "$SU_BIN" ]; then
         echo "${YELLOW}[INFO] 正在通过 $SU_BIN 提权至 Root 执行深度修复...${NC}"
-        exec "$SU_BIN" -c "BYPASS_CN_IM='${BYPASS_CN_IM:-1}' DISABLE_CLASH_KEEPALIVE='${DISABLE_CLASH_KEEPALIVE:-1}' sh \"$0\" \"$@\""
+        exec "$SU_BIN" -c "VPN_MODE='${VPN_MODE:-bypass}' BYPASS_CN_IM='${BYPASS_CN_IM:-1}' DISABLE_CLASH_KEEPALIVE='${DISABLE_CLASH_KEEPALIVE:-1}' sh \"$0\" \"$@\""
     else
         echo "${YELLOW}[WARN] 当前为非 Root 权限 (UID: $CURRENT_UID)，仅能执行后台解限；请在 FlClash 内手动开启【分应用代理 -> 绕过模式】并勾选系统电话与 IMS 组件。${NC}"
     fi
@@ -47,6 +50,7 @@ else
     echo "${GREEN}[权限状态] 已获取 Root (UID 0) 权限，开始执行全自动修复...${NC}"
 fi
 
+VPN_MODE="${VPN_MODE:-bypass}"
 BYPASS_CN_IM="${BYPASS_CN_IM:-1}"
 DISABLE_CLASH_KEEPALIVE="${DISABLE_CLASH_KEEPALIVE:-1}"
 
@@ -79,14 +83,67 @@ done
 # [2/4] 安全配置 FlClash 分应用绕过 UID 1001 (+可选国内 IM 直连与关闭 Keep-Alive)
 #       使用 awk 精确字面量替换，彻底规避 sed 替换串中 & 反向引用破坏 &quot; XML 实体的问题
 # ------------------------------------------------------------------------------
-echo "${BLUE}[2/4] 正在配置 FlClash 绕过系统通信组件 (UID 1001: IMS & Phone)...${NC}"
+echo "${BLUE}[2/4] 正在配置 FlClash 分应用分流 (模式: ${VPN_MODE}，彻底排除 UID 1001 IMS & Phone)...${NC}"
 
 if [ "$BYPASS_CN_IM" = "1" ]; then
     REJECT_JSON='&quot;com.mediatek.ims&quot;,&quot;com.android.phone&quot;,&quot;com.mediatek.telephony&quot;,&quot;com.android.providers.telephony&quot;,&quot;com.android.mms.service&quot;,&quot;com.tencent.mm&quot;,&quot;com.sohu.inputmethod.sogou&quot;,&quot;com.weather.mjweather&quot;'
 else
     REJECT_JSON='&quot;com.mediatek.ims&quot;,&quot;com.android.phone&quot;,&quot;com.mediatek.telephony&quot;,&quot;com.android.providers.telephony&quot;,&quot;com.android.mms.service&quot;'
 fi
-NEW_ACP='&quot;accessControlProps&quot;:{&quot;enable&quot;:true,&quot;mode&quot;:&quot;rejectSelected&quot;,&quot;acceptList&quot;:[],&quot;rejectList&quot;:['"$REJECT_JSON"'],&quot;sort&quot;:&quot;none&quot;,&quot;isFilterSystemApp&quot;:false,&quot;isFilterNonInternetApp&quot;:false}'
+
+if [ "$VPN_MODE" = "whitelist" ]; then
+    # 方案 B 白名单模式：仅放行已安装的海外 / Google / AI / 邮件同步应用走 VPN，
+    # 从根源大幅压降空闲 TCP 连接数，显著降低机场中转 90s TCP Keepalive 唤醒 (IRQ 276 wlan0)
+    ACCEPT_JSON=""
+    WHITELIST_CANDIDATES="
+com.google.android.gms
+com.google.android.gsf
+com.android.vending
+com.google.android.googlequicksearchbox
+com.google.android.apps.bard
+com.google.android.apps.photos
+com.google.android.apps.subscriptions.red
+com.google.android.apps.nbu.files
+com.google.android.youtube
+com.google.android.gm
+com.google.android.apps.maps
+com.m1.youtube
+com.m1.maps
+com.m1.calendar
+com.android.chrome
+com.openai.chatgpt
+ai.x.grok
+ai.x.grok.bot
+com.twitter.android
+org.telegram.messenger
+com.spotify.music
+com.facebook.aura
+com.bilibili.app.in
+com.blackberry.hub
+com.blackberry.infrastructure
+com.blackberry.tasks
+com.android.email
+"
+    INSTALLED_PKGS=$(pm list packages 2>/dev/null || true)
+    for WPKG in $WHITELIST_CANDIDATES; do
+        if printf '%s\n' "$INSTALLED_PKGS" | grep -q "^package:$WPKG$"; then
+            if [ -z "$ACCEPT_JSON" ]; then
+                ACCEPT_JSON="&quot;$WPKG&quot;"
+            else
+                ACCEPT_JSON="${ACCEPT_JSON},&quot;$WPKG&quot;"
+            fi
+        fi
+    done
+    if [ -n "$ACCEPT_JSON" ]; then
+        NEW_ACP='&quot;accessControlProps&quot;:{&quot;enable&quot;:true,&quot;mode&quot;:&quot;acceptSelected&quot;,&quot;acceptList&quot;:['"$ACCEPT_JSON"'],&quot;rejectList&quot;:['"$REJECT_JSON"'],&quot;sort&quot;:&quot;none&quot;,&quot;isFilterSystemApp&quot;:false,&quot;isFilterNonInternetApp&quot;:false}'
+    else
+        echo "${YELLOW}  ! 未检测到任何常见海外白名单应用，自动回退至 bypass (rejectSelected) 模式以保障正常联网${NC}"
+        VPN_MODE="bypass"
+        NEW_ACP='&quot;accessControlProps&quot;:{&quot;enable&quot;:true,&quot;mode&quot;:&quot;rejectSelected&quot;,&quot;acceptList&quot;:[],&quot;rejectList&quot;:['"$REJECT_JSON"'],&quot;sort&quot;:&quot;none&quot;,&quot;isFilterSystemApp&quot;:false,&quot;isFilterNonInternetApp&quot;:false}'
+    fi
+else
+    NEW_ACP='&quot;accessControlProps&quot;:{&quot;enable&quot;:true,&quot;mode&quot;:&quot;rejectSelected&quot;,&quot;acceptList&quot;:[],&quot;rejectList&quot;:['"$REJECT_JSON"'],&quot;sort&quot;:&quot;none&quot;,&quot;isFilterSystemApp&quot;:false,&quot;isFilterNonInternetApp&quot;:false}'
+fi
 
 if [ "$CURRENT_UID" = "0" ]; then
     for CLASH_PKG in com.oixcloud.clash com.follow.clash; do
@@ -97,14 +154,22 @@ if [ "$CURRENT_UID" = "0" ]; then
 
             if [ -n "$DATA_DIR" ] && [ -f "$PREF_FILE" ]; then
                 NEED_PATCH=0
-                if ! grep -q "com.mediatek.ims" "$PREF_FILE" || ! grep -q "&quot;accessControlProps&quot;:{&quot;enable&quot;:true" "$PREF_FILE"; then
-                    NEED_PATCH=1
+                if [ "$VPN_MODE" = "whitelist" ]; then
+                    if ! grep -q "&quot;mode&quot;:&quot;acceptSelected&quot;" "$PREF_FILE" || ! grep -q "&quot;accessControlProps&quot;:{&quot;enable&quot;:true" "$PREF_FILE"; then
+                        NEED_PATCH=1
+                    fi
+                else
+                    if ! grep -q "com.mediatek.ims" "$PREF_FILE" || ! grep -q "&quot;accessControlProps&quot;:{&quot;enable&quot;:true" "$PREF_FILE"; then
+                        NEED_PATCH=1
+                    fi
+                    if [ "$BYPASS_CN_IM" = "1" ] && ! grep -q "com.tencent.mm" "$PREF_FILE"; then
+                        NEED_PATCH=1
+                    fi
                 fi
-                if [ "$BYPASS_CN_IM" = "1" ] && ! grep -q "com.tencent.mm" "$PREF_FILE"; then
-                    NEED_PATCH=1
-                fi
-                if [ "$DISABLE_CLASH_KEEPALIVE" = "1" ] && ! grep -q "&quot;disable-keep-alive&quot;:true" "$PREF_FILE"; then
-                    NEED_PATCH=1
+                if [ "$DISABLE_CLASH_KEEPALIVE" = "1" ]; then
+                    if ! grep -q "&quot;disable-keep-alive&quot;:true" "$PREF_FILE" || grep -q "&quot;general-override-keys&quot;:\[\]" "$PREF_FILE"; then
+                        NEED_PATCH=1
+                    fi
                 fi
 
                 if [ "$NEED_PATCH" = "0" ]; then
@@ -230,17 +295,20 @@ else
     echo "${YELLOW}  ! 暂未检测到 IMS 专网连接，正在等待基带重新注册...${NC}"
 fi
 
+TUN_UIDS=$(dumpsys connectivity 2>/dev/null | grep -A 3 "NetworkAgentInfo.*VPN" | grep "Uids:" | head -n 1 || true)
 if ip -6 rule 2>/dev/null | grep "lookup tun0" | grep -q "uidrange 1002-99999"; then
     echo "${GREEN}  ✓ VPN 路由规则验证通过: UID 1001 已从 tun0 完全排除 (uidrange 0-1000, 1002-99999)${NC}"
-elif dumpsys connectivity 2>/dev/null | grep -q "0-1000, 1002-"; then
-    echo "${GREEN}  ✓ VPN 路由规则验证通过: UID 1001 已从 tun0 完全排除${NC}"
+elif printf '%s\n' "$TUN_UIDS" | grep -q "0-1000, 1002-"; then
+    echo "${GREEN}  ✓ VPN 路由规则验证通过: UID 1001 已从 tun0 完全排除 (绕过模式)${NC}"
+elif [ -n "$TUN_UIDS" ] && ! printf '%s\n' "$TUN_UIDS" | grep -Eq "(^|[^0-9])1001([^0-9]|$)|0-99999"; then
+    echo "${GREEN}  ✓ VPN 路由规则验证通过: 仅白名单应用走 tun0，UID 1001 已完全排除${NC}"
 elif ip link show tun0 >/dev/null 2>&1; then
-    echo "${YELLOW}  ! 当前 tun0 仍处于旧连接，请断开并重新连接一次 VPN 以应用 UID 1001 绕过规则${NC}"
+    echo "${YELLOW}  ! 当前 tun0 仍处于旧连接，请断开并重新连接一次 VPN 以应用 UID 1001 排除规则${NC}"
 else
-    echo "${GREEN}  ✓ 配置已就绪，下次开启 VPN 时将自动排除 UID 1001${NC}"
+    echo "${GREEN}  ✓ 配置已就绪 (${VPN_MODE} 模式)，下次开启 VPN 时将自动排除 UID 1001${NC}"
 fi
 
 echo ""
 echo "${GREEN}================================================================${NC}"
-echo "${GREEN} 🎉 v1.5 修复完成！任意顺序开关 VPN 与 Wi-Fi，VoLTE 均稳定在线。${NC}"
+echo "${GREEN} 🎉 v1.6 修复完成！任意顺序开关 VPN 与 Wi-Fi，VoLTE 均稳定在线。${NC}"
 echo "${GREEN}================================================================${NC}"

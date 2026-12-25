@@ -1,6 +1,6 @@
 #!/bin/sh
 # ==============================================================================
-# Android Battery Settings Restore v1.5 (Rollback to Stock Defaults)
+# Android Battery Settings Restore v1.6 (Rollback to Stock Defaults)
 # ==============================================================================
 
 set -e
@@ -12,7 +12,7 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}       恢复 Android 原厂默认电量与休眠配置 (v1.5)     ${NC}"
+echo "${CYAN}       恢复 Android 原厂默认电量与休眠配置 (v1.6)     ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
@@ -60,11 +60,13 @@ pm enable com.google.android.printservice.recommendation >/dev/null 2>&1 || true
 pm enable com.android.bips >/dev/null 2>&1 || true
 
 echo "正在停止传感器守卫并恢复传感器状态、后台流量黑名单与应用后台运行限制..."
-if [ -f /dev/.m1_sensor_guard.pid ]; then
-    GPID=$(cat /dev/.m1_sensor_guard.pid 2>/dev/null || true)
-    [ -n "$GPID" ] && kill "$GPID" 2>/dev/null || true
-    rm -f /dev/.m1_sensor_guard.pid 2>/dev/null || true
-fi
+for PIDFILE in /dev/.m1_sensor_guard.pid /dev/.m1_camera_recover.pid; do
+    if [ -f "$PIDFILE" ]; then
+        GPID=$(cat "$PIDFILE" 2>/dev/null || true)
+        [ -n "$GPID" ] && kill "$GPID" 2>/dev/null || true
+        rm -f "$PIDFILE" 2>/dev/null || true
+    fi
+done
 for SENSOR_PKG in io.github.sds100.keymapper com.tencent.mm com.spotify.music; do
     /system/bin/cmd sensorservice reset-uid-state "$SENSOR_PKG" 2>/dev/null || true
 done
@@ -89,6 +91,8 @@ ai.x.grok
 ai.x.grok.bot
 com.openai.chatgpt
 com.facebook.aura
+flar2.devcheck
+ginlemon.iconpackstudio
 "
 
 for PKG in $RESTRICTED_APPS; do

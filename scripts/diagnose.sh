@@ -1,8 +1,8 @@
 #!/bin/sh
 # ==============================================================================
-# Android Battery & Standby Diagnostic Tool v1.5
-# Checks Doze enabled state, 4G lock, Magisk guard, BlackBerry 4-dot overlay,
-# dual-namespace Wi-Fi adaptive connectivity, MBO/OCE storms & active sensors
+# Android Battery & Standby Diagnostic Tool v1.6
+# Checks Doze enabled state, 4G lock, MT6877 UART printk deadlock risk, camera HAL,
+# Magisk guard, BlackBerry 4-dot overlay, dual-namespace Wi-Fi & active sensors
 # ==============================================================================
 
 set -e
@@ -16,7 +16,7 @@ BOLD='\033[1m'
 NC='\033[0m'
 
 echo "${CYAN}======================================================${NC}"
-echo "${CYAN}      Android 耗电分析与深度睡眠诊断工具 v1.5         ${NC}"
+echo "${CYAN}      Android 耗电分析与深度睡眠诊断工具 v1.6         ${NC}"
 echo "${CYAN}======================================================${NC}"
 
 CURRENT_UID=$(id -u 2>/dev/null || echo "9999")
@@ -109,13 +109,29 @@ else
 fi
 
 echo ""
-echo "${BOLD}5. Magisk 模块、黑莓四点、组播与硬件传感器检测：${NC}"
+echo "${BOLD}5. Magisk 模块、串口 printk 黑屏风险、相机、组播与硬件传感器检测：${NC}"
 SVC_STATE=$(getprop init.svc.bb_power_opt 2>/dev/null || echo "")
 MDNSD_STATE=$(getprop init.svc.mdnsd 2>/dev/null || echo "")
 GUARD_PID=$(ps -ef 2>/dev/null | grep -- "--guard-loop" | grep -v grep | awk '{print $2}' | head -n 1 || true)
 BB_OVERLAY=$(cmd overlay list 2>/dev/null | grep "com.bb.statusbar.slotoverlay" | head -n 1 || echo "未安装")
 echo "  mdnsd: ${MDNSD_STATE:-stopped} | bb_power_opt: ${SVC_STATE:-N/A} | 传感器守卫 PID: ${GUARD_PID:-未运行}"
 echo "  黑莓四点叠加层: ${BB_OVERLAY}"
+if [ -r /sys/module/mtk_printk_ctrl/parameters/disable_uart ]; then
+    DU_VAL=$(cat /sys/module/mtk_printk_ctrl/parameters/disable_uart 2>/dev/null | tr -d ' \r\n')
+    PK_VAL=$(cat /proc/sys/kernel/printk 2>/dev/null || echo "?")
+    PK_LVL=$(printf '%s' "$PK_VAL" | awk '{print $1}')
+    if [ "$DU_VAL" = "1" ] && [ "${PK_LVL:-9}" -le 1 ] 2>/dev/null; then
+        echo "  MT6877 串口 printk 防黑屏: ${GREEN}已静默 (printk=${PK_VAL}, disable_uart=${DU_VAL})${NC}"
+    else
+        echo "  MT6877 串口 printk 防黑屏: ${RED}未静默！(printk=${PK_VAL}, disable_uart=${DU_VAL}) — 易饿死 console_sem 触发黑屏死锁，请升级刷入 v1.6 模块${NC}"
+    fi
+fi
+CAM_CNT=$(dumpsys media.camera 2>/dev/null | awk -F': ' '/^Number of camera devices:/ {print $2; exit}' || echo "?")
+if [ "${CAM_CNT:-0}" -ge 1 ] 2>/dev/null; then
+    echo "  相机 HAL 设备数: ${GREEN}${CAM_CNT} 个 (正常)${NC}"
+else
+    echo "  相机 HAL 设备数: ${YELLOW}${CAM_CNT:-0} 个 (若刚插着 USB 重启，拔线后 v1.6 守护会自动重探恢复)${NC}"
+fi
 MDNS_SUB=$(ip maddr show dev wlan0 2>/dev/null | grep -E "224\.0\.0\.251|ff02::fb" || true)
 if [ -z "$MDNS_SUB" ]; then
     echo "  wlan0 mDNS 组播过滤: ${GREEN}正常 (未订阅 224.0.0.251 / ff02::fb)${NC}"
